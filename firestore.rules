@@ -1,0 +1,144 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Admins
+    match /admins/{userId} {
+      allow get: if isOwner(userId);
+    }
+
+    // Sources (Admin only)
+    match /sources/{sourceId} {
+      allow read, write: if isAdmin();
+    }
+
+    // Settings (Admin only)
+    match /settings/{settingId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Profiles
+    match /profiles/{userId} {
+      allow get: if isOwner(userId) || (isAdmin() && existing().privacySettings.supportAccessGranted == true);
+      allow list: if isAdmin() && resource.data.privacySettings.supportAccessGranted == true;
+      allow create: if isOwner(userId) && isValidProfile(incoming());
+      allow update: if (isOwner(userId) || (isAdmin() && existing().privacySettings.supportAccessGranted == true)) && isValidProfile(incoming()) && (
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'fullName', 'email', 'seniority', 'skills', 'languages', 
+          'locationPreference', 'salaryExpectation', 'experience', 
+          'updatedAt', 'privacySettings', 'parsingConfidence', 'hasFetchedJobs',
+          'targetCountry', 'targetCityOrRemote', 'employmentType', 'workModePreference',
+          'minSalary', 'noticePeriod', 'preferredTitles', 'rolesToAvoid', 'willingToRelocate',
+          'industriesPreferred', 'companiesToExclude', 'visaStatus'
+        ])
+      );
+
+      allow delete: if isOwner(userId);
+
+      function isValidProfile(data) {
+        return data.userId == request.auth.uid
+          && data.fullName is string && data.fullName.size() <= 200
+          && data.updatedAt is string
+          && data.privacySettings.cvProcessingConsent == true;
+      }
+    }
+
+    // Jobs
+    match /jobs/{jobId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Matches
+    match /matches/{matchId} {
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || 
+        isAdmin()
+      );
+      allow get: if isSignedIn() && (
+        resource.data.userId == request.auth.uid || 
+        isAdmin()
+      );
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid && isValidMatch(incoming());
+      allow update: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin()) && isValidMatch(incoming()) && (
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'userId', 'jobId', 'score', 'manualScore', 'explanation', 'breakdown',
+          'reasons', 'risks', 'recommendedAction', 'status', 'appliedAt', 'cvVersionUsed',
+          'coverLetterUsed', 'followUpDate', 'interviewDate', 'outcome', 'notes',
+          'adminNote', 'curationStatus', 'updatedAt', 'createdAt'
+        ])
+      );
+
+      allow delete: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      function isValidMatch(data) {
+        return data.userId == request.auth.uid
+          && data.jobId is string
+          && data.score is number;
+      }
+    }
+
+    // Artifacts
+    match /artifacts/{artifactId} {
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid && isValidArtifact(incoming());
+
+      function isValidArtifact(data) {
+        return data.userId == request.auth.uid
+          && data.jobId is string
+          && data.type is string
+          && data.content is string;
+      }
+    }
+
+    // Feedback
+    match /feedback/{feedbackId} {
+      allow list: if isAdmin();
+      allow get: if isAdmin();
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid;
+    }
+
+    // Analytics
+    match /analytics/{eventId} {
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid;
+    }
+
+    // Beta Feedback
+    match /beta_feedback/{feedbackId} {
+      allow list: if isAdmin();
+      allow create: if isSignedIn() && incoming().userId == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "DACH Job Matcher",
+  "description": "Enterprise-grade AI job matcher with secure GDPR-compliant profile extraction, curated job delivery via admin review, and a comprehensive application tracker for the DACH market.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

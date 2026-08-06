@@ -1,0 +1,219 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Normalized candidate data extracted from CV and user preferences",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "email": { "type": "string" },
+        "seniority": { "type": "string", "enum": ["junior", "mid", "senior", "lead", "executive"] },
+        "skills": { "type": "array", "items": { "type": "string" } },
+        "languages": { "type": "array", "items": { "type": "string" } },
+        "locationPreference": { "type": "string" },
+        "salaryExpectation": { "type": "string" },
+        "targetCountry": { "type": "string" },
+        "targetCityOrRemote": { "type": "string" },
+        "willingToRelocate": { "type": "boolean" },
+        "preferredTitles": { "type": "array", "items": { "type": "string" } },
+        "rolesToAvoid": { "type": "array", "items": { "type": "string" } },
+        "minSalary": { "type": "number" },
+        "employmentType": { "type": "string", "enum": ["full-time", "part-time", "freelance"] },
+        "industriesPreferred": { "type": "array", "items": { "type": "string" } },
+        "companiesToExclude": { "type": "array", "items": { "type": "string" } },
+        "visaStatus": { "type": "string" },
+        "noticePeriod": { "type": "string" },
+        "experience": { "type": "array" },
+        "privacySettings": {
+          "type": "object",
+          "properties": {
+            "cvProcessingConsent": { "type": "boolean" },
+            "emailAlertsConsent": { "type": "boolean" },
+            "dataRetentionDays": { "type": "number" },
+            "gdprAcceptedAt": { "type": "string", "format": "date-time" },
+            "supportAccessGranted": { "type": "boolean" }
+          }
+        },
+        "parsingConfidence": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "fullName", "updatedAt"]
+    },
+    "JobPosting": {
+      "title": "Job Posting",
+      "description": "Information about a job opening",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "company": { "type": "string" },
+        "location": { "type": "string" },
+        "salaryText": { "type": "string" },
+        "description": { "type": "string" },
+        "applyUrl": { "type": "string" },
+        "canonicalUrl": { "type": "string" },
+        "source": { "type": "string" },
+        "sourceTrustLevel": { "type": "string", "enum": ["high", "medium", "low"] },
+        "postedAt": { "type": "string", "format": "date-time" },
+        "validThrough": { "type": "string", "format": "date-time" },
+        "employmentType": { "type": "string" },
+        "workMode": { "type": "string", "enum": ["remote", "hybrid", "on-site"] },
+        "applyLinkQuality": { "type": "string", "enum": ["direct_company_apply", "company_job_page", "structured_data_apply", "board_fallback", "unknown"] },
+        "status": { "type": "string", "enum": ["active", "expired", "unknown"] },
+        "curationStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "isDuplicate": { "type": "boolean" },
+        "brokenLinkReported": { "type": "boolean" },
+        "lastFetchedAt": { "type": "string", "format": "date-time" },
+        "matchScore": { "type": "number" }
+      },
+      "required": ["title", "company", "applyUrl", "sourceTrustLevel", "applyLinkQuality"]
+    },
+    "JobMatch": {
+      "title": "Job Match",
+      "description": "A match between a user and a job posting",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "jobId": { "type": "string" },
+        "score": { "type": "number" },
+        "manualScore": { "type": "number" },
+        "explanation": { "type": "string" },
+        "breakdown": { "type": "object" },
+        "reasons": { "type": "array", "items": { "type": "string" } },
+        "risks": { "type": "array", "items": { "type": "string" } },
+        "recommendedAction": { "type": "string", "enum": ["apply now", "maybe apply", "skip"] },
+        "status": { "type": "string", "enum": ["new", "saved", "applied", "follow_up_needed", "interview_scheduled", "rejected", "offer", "archived", "dismissed"] },
+        "appliedAt": { "type": "string", "format": "date-time" },
+        "cvVersionUsed": { "type": "string" },
+        "coverLetterUsed": { "type": "string" },
+        "followUpDate": { "type": "string", "format": "date-time" },
+        "interviewDate": { "type": "string", "format": "date-time" },
+        "outcome": { "type": "string" },
+        "notes": { "type": "string" },
+        "adminNote": { "type": "string" },
+        "curationStatus": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "jobId", "score", "recommendedAction"]
+    },
+    "Artifact": {
+      "title": "Artifact",
+      "description": "Generated content like tailored CVs or interview prep packs",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "jobId": { "type": "string" },
+        "type": { "type": "string", "enum": ["cv_tailored", "interview_prep"] },
+        "content": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "jobId", "type", "content"]
+    },
+    "SystemFeedback": {
+      "title": "System Feedback",
+      "description": "User reported issues and feedback",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "jobId": { "type": "string" },
+        "category": { "type": "string", "enum": ["broken_link", "bad_match", "duplicate", "other"] },
+        "comment": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "comment", "createdAt"]
+    },
+    "AnalyticsEvent": {
+      "title": "Analytics Event",
+      "description": "System usage tracking for beta validation",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string" },
+        "metadata": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "type", "createdAt"]
+    },
+    "BetaFeedback": {
+      "title": "Beta Feedback",
+      "description": "Validation feedback from beta users",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "relevantRatio": { "type": "string" },
+        "linksReal": { "type": "boolean" },
+        "applyCount": { "type": "number" },
+        "wouldPay": { "type": "boolean" },
+        "targetPrice": { "type": "string" },
+        "missingFeatures": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "createdAt"]
+    },
+    "CompanySource": {
+      "title": "Company Source",
+      "description": "Admin managed company job source configuration",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "country": { "type": "string" },
+        "industry": { "type": "string" },
+        "careerPageUrl": { "type": "string" },
+        "atsType": { "type": "string", "enum": ["greenhouse", "lever", "ashby", "structured_data", "manual"] },
+        "atsToken": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "lastFetchedAt": { "type": "string", "format": "date-time" },
+        "notes": { "type": "string" }
+      },
+      "required": ["name", "atsType", "enabled"]
+    },
+    "AppSettings": {
+      "title": "App Settings",
+      "description": "Global application configuration",
+      "type": "object",
+      "properties": {
+        "autoPublishMatches": { "type": "boolean" },
+        "betaMode": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "profiles": {
+      "schema": "UserProfile",
+      "description": "User professional profiles and preferences"
+    },
+    "jobs": {
+      "schema": "JobPosting",
+      "description": "Searchable job board database"
+    },
+    "matches": {
+      "schema": "JobMatch",
+      "description": "Relational links between users and jobs"
+    },
+    "artifacts": {
+      "schema": "Artifact",
+      "description": "Generated tailored content"
+    },
+    "feedback": {
+      "schema": "SystemFeedback",
+      "description": "Storage for user feedback and reports"
+    },
+    "analytics": {
+      "schema": "AnalyticsEvent",
+      "description": "System usage tracking for beta validation"
+    },
+    "beta_feedback": {
+      "schema": "BetaFeedback",
+      "description": "Validation feedback from beta users"
+    },
+    "sources": {
+      "schema": "CompanySource",
+      "description": "Admin managed company job source configuration"
+    },
+    "settings": {
+      "schema": "AppSettings",
+      "description": "Global system settings"
+    }
+  }
+}
