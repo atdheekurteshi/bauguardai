@@ -1,8 +1,6 @@
 {
-  "name": "DACH Job Matcher",
-  "description": "Enterprise-grade AI job matcher with secure GDPR-compliant profile extraction, curated job delivery via admin review, and a comprehensive application tracker for the DACH market.",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "name": "Bau-Offerten-Analyse AI",
+  "description": "AI-gesteuerte Analyse von Ausschreibungen und Kostenvoranschlägen für Wiener Bauunternehmen nach ÖNORM.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -1,7 +1,63 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Space Grotesk", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Custom global overrides for premium presentation */
+body {
+  font-family: var(--font-sans);
+  background-color: #020617; /* Slate 950 base */
+}
+
+/* Smooth printing support for Wiener certificate exports */
+@media print {
+  body {
+    background-color: #ffffff !important;
+    color: #000000 !important;
+  }
+  .print\:hidden {
+    display: none !important;
+  }
+  #report-container {
+    max-width: 100% !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+    border: none !important;
+  }
+  table, tr, td, th {
+    color: #000000 !important;
+    border-color: #cbd5e1 !important;
+  }
+  
+  /* Advanced Solo Document Print Isolation */
+  body.print-solo-active {
+    background-color: #ffffff !important;
+  }
+  body.print-solo-active #report-view-root {
+    background-color: #ffffff !important;
+    padding: 0 !important;
+  }
+  body.print-solo-active #report-view-root #report-container > *:not(#document-generator-section) {
+    display: none !important;
+  }
+  body.print-solo-active #document-generator-section {
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: transparent !important;
+  }
+  body.print-solo-active #document-generator-section > *:not(#printable-sheet-container) {
+    display: none !important;
+  }
+  body.print-solo-active #printable-sheet-container {
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
 }

@@ -1,158 +1,212 @@
-export interface UserProfile {
-  userId: string;
-  fullName: string;
-  email: string;
-  seniority: "junior" | "mid" | "senior" | "lead" | "executive";
-  skills: string[];
-  languages: string[];
-  locationPreference?: string;
-  salaryExpectation?: string;
-  targetCountry?: string;
-  targetCityOrRemote?: string;
-  willingToRelocate?: boolean;
-  preferredTitles?: string[];
-  rolesToAvoid?: string[];
-  minSalary?: number;
-  employmentType?: "full-time" | "part-time" | "freelance" | "internship";
-  workModePreference?: "remote" | "hybrid" | "on-site" | "any";
-  industriesPreferred?: string[];
-  companiesToExclude?: string[];
-  visaStatus?: string;
-  noticePeriod?: string;
-  experience: {
-    title: string;
-    company: string;
-    startDate: string;
-    endDate: string;
-    description: string;
-  }[];
-  privacySettings: {
-    cvProcessingConsent: boolean;
-    emailAlertsConsent: boolean;
-    dataRetentionDays: number;
-    gdprAcceptedAt: string;
-    supportAccessGranted: boolean;
-  };
-  parsingConfidence?: number;
-  hasFetchedJobs?: boolean;
-  updatedAt: string;
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+export interface CostBreakdownItem {
+  position: string;
+  category: string;
+  amount: number;
+  percentage: number;
+  justification: string;
 }
 
-export interface JobPosting {
-  id: string;
-  source: string;
-  sourceType: "ats" | "direct_page" | "manual";
-  externalId?: string;
-  company: string;
-  title: string;
-  location: string;
-  country?: string;
-  remoteType?: "remote" | "hybrid" | "on-site" | "unknown";
-  employmentType?: string;
-  salaryText?: string;
-  datePosted: string;
-  validThrough?: string;
+export interface ContractualRiskItem {
+  riskType: string;
+  severity: "Low" | "Medium" | "High";
   description: string;
-  requirements?: string[];
-  applyUrl: string;
-  canonicalUrl?: string;
-  sourceUrl?: string;
-  applyLinkQuality: "direct_company_apply" | "company_job_page" | "structured_data_apply" | "board_fallback" | "unknown";
-  fetchedAt: string;
-  status: "active" | "expired" | "unknown";
-  curationStatus?: "pending" | "approved" | "rejected";
-  isDuplicate?: boolean;
-  brokenLinkReported?: boolean;
-  sourceTrustLevel: "high" | "medium" | "low";
+  contractualImpact: string;
 }
 
-export interface MatchBreakdown {
-  skills: number;
-  seniority: number;
-  domain: number;
-  location: number;
-  language: number;
-  salary: number;
-  recency: number;
-  requirements: number;
+export interface MissingPositionItem {
+  positionName: string;
+  estimatedCostImpact: string;
+  whyEssential: string;
+  austrianNormReference: string;
 }
 
-export interface JobMatch {
-  id: string;
-  userId: string;
-  jobId: string;
-  score: number;
-  manualScore?: number;
+export interface UnderpricedPositionItem {
+  positionName: string;
+  offeredPrice: string;
+  marketStandardPrice: string;
+  projectedLoss: string;
   explanation: string;
-  breakdown: MatchBreakdown;
-  reasons: string[];
-  risks: string[];
-  recommendedAction: "apply now" | "maybe apply" | "skip";
-  status: "new" | "saved" | "applied" | "follow_up_needed" | "interview_scheduled" | "rejected" | "offer" | "archived" | "dismissed" | "skipped";
-  appliedAt?: string;
-  cvVersionUsed?: string;
-  coverLetterUsed?: string;
-  followUpDate?: string;
-  interviewDate?: string;
-  outcome?: string;
-  notes?: string;
-  adminNote?: string;
-  curationStatus?: "pending" | "approved" | "rejected";
+}
+
+export interface HiddenCostItem {
+  potentialCostName: string;
+  estimatedImpact: string;
+  triggerCondition: string;
+}
+
+export interface AlternativeOfferItem {
+  position: string;
+  quantity: string;
+  unit: string;
+  unitPrice: number;
+  totalPrice: number;
+  isCorrection: boolean;
+  reason: string;
+}
+
+export interface AlternativeOffer {
+  title: string;
+  description: string;
+  items: AlternativeOfferItem[];
+  totalSum: number;
+}
+
+export interface ClarificationLetter {
+  subject: string;
+  salutation: string;
+  body: string;
+  bullets: string[];
+  closing: string;
+}
+
+export interface AnalysisResult {
+  id: string; // Unique analysis case ID
   createdAt: string;
+  documentName: string;
+  documentType: string;
+  companyType: string;
+  viennaDistrict: string;
+  executiveSummary: string;
+  overallRiskScore: "Low" | "Medium" | "High";
+  overallRiskJustification: string;
+  costBreakdown: CostBreakdownItem[];
+  contractualRisks: ContractualRiskItem[];
+  missingPositions: MissingPositionItem[];
+  underpricedPositions: UnderpricedPositionItem[];
+  hiddenCosts: HiddenCostItem[];
+  questionsBeforeSigning: string[];
+  recommendations: string[];
+  alternativeOffer?: AlternativeOffer;
+  clarificationLetter?: ClarificationLetter;
 }
 
-export interface AppSettings {
-  autoPublishMatches: boolean;
-  betaMode: boolean;
-  updatedAt: string;
-}
-
-export interface SystemFeedback {
+export interface DocumentTemplate {
   id: string;
-  userId: string;
-  jobId?: string;
-  category: "broken_link" | "bad_match" | "duplicate" | "other";
-  comment: string;
-  createdAt: string;
+  title: string;
+  fileName: string;
+  documentType: string;
+  companyType: string;
+  viennaDistrict: string;
+  description: string;
+  rawText: string;
 }
 
-export interface AnalyticsEvent {
-  id: string;
-  userId: string;
-  type: "cv_upload" | "jobs_generated" | "job_saved" | "job_applied" | "apply_link_clicked" | "cv_tailoring_clicked" | "interview_prep_clicked" | "payment_attempt" | "payment_success" | "refund_requested" | "feedback_submitted";
-  metadata?: any;
-  createdAt: string;
+export interface User {
+  email: string;
+  companyName: string;
+  companyType: string;
+  subscriptionPlan: "Free" | "Starter" | "Professional";
 }
 
-export interface BetaFeedback {
-  id: string;
-  userId: string;
-  relevantRatio: string; // e.g. "most", "some", "none"
-  linksReal: boolean;
-  applyCount: number;
-  wouldPay: boolean;
-  targetPrice: string;
-  missingFeatures: string;
-  createdAt: string;
+// Highly realistic Austrian templates to serve in Vienna
+export const DUMMY_TEMPLATES: DocumentTemplate[] = [
+  {
+    id: "template-baumeister-favoriten",
+    title: "Ausschreibung Baumeisterarbeit (Wohnbau Favoriten)",
+    fileName: "Ausschreibung_Baumeister_Favoriten_Wien.pdf",
+    documentType: "Ausschreibung",
+    companyType: "Baumeister",
+    viennaDistrict: "1100 Favoriten",
+    description: "Komplette Ausschreibung für Baumeisterarbeiten inklusive Erdarbeiten, Betonarbeiten und Mauerwerk im zehnten Wiener Gemeindebezirk.",
+    rawText: `PROJEKT: Wohnbau Favoritenstr. 142, 1100 Wien
+AUSSCHREIBUNG: Baumeisterarbeiten (ÖNORM B 2110 / ÖNORM B 2061)
+
+POSITIONSVERZEICHNIS DETAILS:
+Pos 01.10 Erdarbeiten: Aushub Baugrube, Lockerboden. Menge: 1.200 m3. Einbehalten: EUR 18.000 (Einheitspreis EUR 15,- / m3).
+Pos 01.20 Fundamentierung: Streifenfundamente Beton C25/30, Bewehrung BST 550. Menge: 240 m3. Einheitspreis EUR 195,- / m3. Gesamt: EUR 46.800.
+Pos 02.10 Stahlbetondecken: Decke über EG, d=20cm, C25/30. Menge: 380 m2. Einheitspreis EUR 110,- / m2. Gesamt: EUR 41.800.
+Pos 02.20 Mauerwerk: Hochlochziegel HLZ 25, Mögelgruppe IIa. Menge: 640 m2. Einheitspreis EUR 65,- / m2. Gesamt: EUR 41.600.
+Pos 03.10 Fertigteilstiegen: Laufplatten gerade. Menge: 4 Stk. Gesamt: EUR 12.000.
+
+HINWEISE ZUR AUSSCHREIBUNG:
+* Alle Entsorgungen von Bauschutt und Erdaushub sind bauseits zu koordinieren (§9 Leistungserklärung des Auftraggebers). Der Generalunternehmer übernimmt keine Kosten für Kontaminationen.
+* Staubschutzwände und Baustellensicherung müssen den Richtlinien des Magistrats entsprechen, sind jedoch nicht gesondert vergütet werden und sind in die Einheitspreise der Erdarbeiten einzukalkulieren.
+* Eine Bauwasser- und Baustromstelle steht zur Verfügung. Verbrauch wird über Pauschale abgerechnet.
+* Gewährleistungsfrist betrifft 5 Jahre ab Übernahme ohne Indexanpassungsprüfung (§ 14.2 ÖNORM).
+* Pönalregelungen: Bei Verzug pro Kalendertag 0,1 % der Gesamtsumme, mindestens jedoch EUR 1.500,- pro Tag.`
+  },
+  {
+    id: "template-trockenbau-doebling",
+    title: "Leistungsverzeichnis Trockenbau (Dachgeschoss Döbling)",
+    fileName: "LV_Trockenbau_DG_Doebling.xlsx",
+    documentType: "Leistungsverzeichnis",
+    companyType: "Trockenbau",
+    viennaDistrict: "1190 Döbling",
+    description: "Leistungsverzeichnis für hochwertigen Dachgeschoß-Ausbau in Döbling mit Brandschutzanforderungen (F90).",
+    rawText: `PROJEKT: DG-Ausbau Villa Döbling, 1190 Wien
+GEWERK: Trockenbau & Spachtelarbeiten (ÖNORM B 3415)
+
+AUSZUG AUS DEM LEISTUNGSVERZEICHNIS:
+Pos 04.10: Trennwand Rigips d=125mm, beidseitig 2-lagig beplankt. Profil CW100. Menge: 450 m2. Einheitspreis: EUR 42,- / m2. Gesamt: EUR 18.900,-
+Pos 04.20: Vorsatzschale d=50mm mit Mineralwolle gedämmt. Menge: 220 m2. Einheitspreis: EUR 28,- / m2. Gesamt: EUR 6.160,-
+Pos 05.10: Akustikdecke gelocht mit Vlies kaschiert. Menge: 180 m2. Einheitspreis: EUR 85,- / m2. Gesamt: EUR 15.300,-
+Pos 06.10: Brandschutzbekleidung F90 für Dachstuhl-Holzbalken. Rigips Feuerschutzplatten. Menge: 90 lfm. Einheitspreis: EUR 55,- / lfm. Gesamt: EUR 4.950,-
+
+RECHTLICHE UND SPEZIELLE VORGABEN:
+- Abrechnung erfolgt nach ÖNORM B 3415. Aussparungen unter 3m2 werden nicht abgezogen.
+- Gerüstarbeiten oberhalb von 2,5m Arbeitshöhe sind in die Quadratmeterpreise einzurechnen (inkl. Fahrgerüst).
+- Entsorgung von Verschnittmaterial: Der Trockenbauer hat die Baustelle wöchentlich besenrein an die örtliche Bauaufsicht zu übergeben. Muldenstellung ist bauseits nicht garantiert.
+- Spachtelung in Qualitätsstufe Q3 ist in stark beanspruchten Räumen erforderlich, ohne gesonderte Vergütung.`
+  },
+  {
+    id: "template-installateur-floridsdorf",
+    title: "Kostenvoranschlag HKL (Mehrfamilienhaus Floridsdorf)",
+    fileName: "KV_Heizung_Lueftung_Floridsdorf.pdf",
+    documentType: "Kostenvoranschlag",
+    companyType: "Installateur",
+    viennaDistrict: "1210 Floridsdorf",
+    description: "Umfangreiches Angebot für Heizung, Sanitär und kontrollierte Wohnraumlüftung in Floridsdorfer Neubauprojekt.",
+    rawText: `PROJEKT: Neubau MFH Leopoldauer Str., 1210 Wien
+AUFTRAGNEHMER: Installateursbetrieb GmbH, Wien
+AUFTRAGGEBER: Private Bauträger AG
+
+ANGEBOTSUPERSICHT:
+Pos 12.10: Luft-Wasser-Wärmepumpe Außenaufstellung, inkl. 2 x Pufferspeicher 500L. Gesamtpreis: EUR 38.500,-
+Pos 12.20: Fußbodenheizung (Tackersystem), inkl. Estrichdämmfolie und Verteilerkästen. Menge: 850 m2. Einheitspreis: EUR 34,- / m2. Gesamt: EUR 28.900,-
+Pos 13.15: Wohnraumlüftung (Zentralgerät), inkl. Flachkanalverlegung in Decke. Menge: 12 Wohneinheiten. Gesamt: EUR 54.000,-
+Pos 14.10: Sanitär-Rohinstallation Küche/Bad/WC komplett. Menge: 12 Wohneinheiten. Gesamt: EUR 31.200,-
+
+BEDINGUNGEN UND VEREINBARUNGEN:
+* Die Erdsondenbohrung oder Fundamentarbeiten für die Außenanlage sind bauseits zu erbringen und im Angebot nicht enthalten.
+* Baustrom, Bauwasser sowie Kran- bzw. Hubhilfen für das Absetzen der Wärmepumpe auf dem Dach sind exklusive und müssen vom Auftraggeber kostenfrei bereitgestellt werden (§ ÖNORM B 2110).
+* Eventuell notwendige Kernbohrungen d>150mm für Lüftungsrohre durch Brandabschnitte sind vom Trockenbauer/Hauptauftragnehmer durchzuführen. Bei bauseitigem Verzug entstehen zusätzliche Wartezeitgebühren von EUR 95,- pro Monteurstunde.
+* Die gesetzliche Gewährleistung greift mit Einbau, jedoch spätestens 24 Monate nach Werklieferung.`
+  }
+];
+
+export interface ClauseOptimizerResult {
+  originalText: string;
+  optimizedClause: string;
+  austrianNormReference: string;
+  keyImprovements: string[];
+  financialProtectionScore: "Hoch" | "Mittel" | "Sehr Hoch";
 }
 
-export interface Artifact {
-  id: string;
-  userId: string;
-  jobId: string;
-  type: "cv_tailored" | "interview_prep";
-  content: string;
+export interface PriceBenchmarkResult {
+  positionName: string;
+  recommendedUnitPrice: number;
+  unit: string;
+  priceRange: string;
+  costBreakdown: {
+    laborPercent: number;
+    materialPercent: number;
+    machineryPercent: number;
+    deponieMunicipalPercent: number;
+  };
+  austrianNormNotes: string;
+  estimatorAdvice: string;
 }
 
-export interface CompanySource {
-  id: string;
-  name: string;
-  country: string;
-  industry: string;
-  careerPageUrl: string;
-  atsType: "greenhouse" | "lever" | "ashby" | "structured_data" | "manual";
-  atsToken?: string;
-  enabled: boolean;
-  lastFetchedAt?: string;
-  notes?: string;
+export interface GeneratedLetterResult {
+  letterTitle: string;
+  subject: string;
+  salutation: string;
+  bodyParagraphs: string[];
+  normParagraphs: string[];
+  closing: string;
 }
