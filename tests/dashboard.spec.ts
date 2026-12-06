@@ -6,15 +6,15 @@ test.describe('Dashboard Feature Simplification', () => {
     await page.goto('/');
 
     // We need to bypass the landing page and auth to get to the dashboard.
-    // Assuming the flow: Landing -> Click "Jetzt kostenlos testen" -> Auth Screen -> Fill form -> Dashboard
+    // Assuming the flow: Landing -> Click "Jetzt Dokument prüfen" -> Auth Screen -> Fill form -> Dashboard
 
     // 1. Landing Page: Click CTA
-    await page.getByRole('button', { name: 'Jetzt kostenlos testen' }).click();
+    await page.getByRole('button', { name: 'Jetzt Dokument prüfen' }).click();
 
     // 2. Auth Screen: Login as existing user to save time
-    await page.getByRole('button', { name: 'Hier anmelden' }).click(); // switch to login if needed, or just fill
-    await page.getByPlaceholder('hallo@firma.at').fill('test@example.com');
-    await page.getByPlaceholder('••••••••').fill('password123');
+    // The auth screen opens in login mode ("Willkommen zurück"), so no toggle is needed.
+    await page.getByPlaceholder('m.hofer@hofer-bau.at').fill('test@example.com');
+    await page.getByPlaceholder('••••••••').fill('Passwort123!'); // must meet the password complexity rules
     await page.getByRole('button', { name: 'Anmelden' }).click();
 
     // Wait for Dashboard to load (checking for the welcome message)
@@ -41,6 +41,13 @@ test.describe('Dashboard Feature Simplification', () => {
     // The submit button should now be enabled
     await expect(submitBtn).toBeEnabled();
 
+    // Hold the analysis request briefly so the loading state is observable
+    // (without a GEMINI_API_KEY the rule-based fallback answers almost instantly).
+    await page.route('**/api/analyze', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await route.continue();
+    });
+
     // Click submit
     await submitBtn.click();
 
@@ -48,7 +55,7 @@ test.describe('Dashboard Feature Simplification', () => {
     await expect(page.getByText('Bitte warten, wir suchen nach Risiken...')).toBeVisible();
 
     // Eventually it should load the report screen
-    await expect(page.getByRole('heading', { name: 'Risikobericht' }).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: 'Gefundene Risiken' })).toBeVisible({ timeout: 10000 });
   });
 
   test('Error Path: Form should prevent empty submissions', async ({ page }) => {
@@ -76,6 +83,11 @@ test.describe('Dashboard Feature Simplification', () => {
   });
 
   test('Empty State: History tab should show friendly empty state', async ({ page }) => {
+    // The app seeds a demo report on first visit, so clear the history first.
+    await page.getByRole('button', { name: 'Verlauf' }).click();
+    await page.getByRole('button', { name: 'Alle Einträge löschen' }).click();
+    await page.getByRole('button', { name: 'Jetzt erstes Dokument prüfen' }).click();
+
     // Navigate to History tab
     await page.getByRole('button', { name: 'Verlauf' }).click(); // Mobile or Desktop nav
 
