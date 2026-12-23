@@ -1,4 +1,6 @@
-import React, { useState } from "react";
+import {createReportToolAttempts} from '../lib/reportToolAttempt';
+import {createReportClipboardGate,createReportCopies,downloadReport,TXT_HANDOFF,requestReportPrint} from '../lib/reportActions';
+import React, { useState, useRef, useEffect } from "react";
 import { 
   ArrowLeft, 
   Download, 
@@ -19,12 +21,16 @@ import {
 } from "lucide-react";
 import { AnalysisResult, GeneratedLetterResult } from "../types";
 
+import { requestAi, letterResult, chatResult } from "../lib/aiRequest";
+import { reportText } from "../lib/reportHistory";
+
 interface AnalysisReportProps {
   report: AnalysisResult;
   onBack: () => void;
+  clipboardGate?: ReturnType<typeof createReportClipboardGate>;
 }
 
-export default function AnalysisReport({ report, onBack }: AnalysisReportProps) {
+export default function AnalysisReport({ report, onBack, clipboardGate }: AnalysisReportProps) {
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
     summary: true,
     risks: true,
@@ -38,8 +44,15 @@ export default function AnalysisReport({ report, onBack }: AnalysisReportProps) 
     letter: true,
     aiAssistant: true
   });
+  const [copyPending,setCopyPending]=useState(false);
   const [copiedLetter, setCopiedLetter] = useState(false);
   const [copiedIndex, setCopiedIndex] = useState<string | null>(null);
+  const [outputNotice,setOutputNotice]=useState<string|null>(null);
+  const [outputError,setOutputError]=useState<string|null>(null);
+  const copies=useRef(createReportCopies(text=>navigator.clipboard.writeText(text),id=>{setCopiedLetter(id==='letter');setCopiedIndex(id==='letter'?null:id);},setOutputError,callback=>setTimeout(callback,2000),clipboardGate,setCopyPending));
+  useEffect(()=>()=>copies.current.invalidate(),[]);
+
+  const resetCopyFeedback=()=>{copies.current.invalidate();setCopiedLetter(false);setCopiedIndex(null);setCopyPending(false);};
 
   // AI Letter Generator State
   const [selectedLetterType, setSelectedLetterType] = useState<string>("Bieter-Rückschreiben");
@@ -49,112 +62,62 @@ export default function AnalysisReport({ report, onBack }: AnalysisReportProps) 
   // Report AI Q&A Assistant state
   const [reportAiQuery, setReportAiQuery] = useState("");
   const [isAiLoading, setIsAiLoading] = useState(false);
-  const [reportAiHistory, setReportAiHistory] = useState<Array<{ q: string; a: string }>>([
-    {
-      q: "Wie reagiere ich auf das Risiko bezüglich ÖNORM B 2110 Pönale?",
-      a: "Senden Sie dem Auftraggeber das untenstehende Klärungsschreiben mit Zusatz: 'Wir verlangen den Ausschluss von Pönale-Zahlungen bei unverschuldeten Schlechtwetter-Verzögerungen gem. ÖNORM B 2110 Punkt 6.5.'"
-    }
-  ]);
+  const [reportAiHistory, setReportAiHistory] = useState<Array<{q:string;a:string}>>([]);
+  const [letterError,setLetterError]=useState<string|null>(null);
+  const [chatError,setChatError]=useState<string|null>(null);
+  const tools=useRef(createReportToolAttempts());
+  const sourceRef=useRef(report);sourceRef.current=report;
+  const mounted=useRef(true);
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+  const controls=useRef<object|null>(null),renderedControls={};controls.current=renderedControls;
+  const ownsControls=()=>mounted.current&&sourceRef.current===report&&controls.current===renderedControls;
+  const renderedLetter=tools.current.signal('letter'),renderedChat=tools.current.signal('chat');
 
-  const handleGenerateAiLetter = async (type: string) => {
-    setSelectedLetterType(type);
-    setIsGeneratingLetter(true);
-
+  useEffect(()=>{setIsGeneratingLetter(false);setIsAiLoading(false);setCustomGeneratedLetter(null);setReportAiHistory([]);setReportAiQuery('');setLetterError(null);setChatError(null);setOutputNotice(null);setOutputError(null);resetCopyFeedback();return()=>tools.current.cancelAll();},[report]);
+  const cancelTool=(key:'letter'|'chat')=>{const expected=key==='letter'?renderedLetter:renderedChat;if(!ownsControls()||!expected||!tools.current.cancel(key,expected))return;if(key==='letter'){setIsGeneratingLetter(false);setLetterError('Anfrage beendet. Vorheriger Brief bleibt erhalten. Bereits gestartete Verarbeitung kann nicht zurückgerufen werden.');}else{setIsAiLoading(false);setChatError('Anfrage beendet. Deine Frage bleibt erhalten. Bereits gestartete Verarbeitung kann nicht zurückgerufen werden.');}};
+  const handleGenerateAiLetter = async (type:string) => {
+    if(!ownsControls())return;const attempt=tools.current.begin('letter');if(!attempt)return;const source=report;
+    const current=()=>attempt.current()&&sourceRef.current===source;
+    setSelectedLetterType(type);setIsGeneratingLetter(true);setLetterError(null);
     try {
-      const res = await fetch("/api/ai/generate-letter", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          letterType: type,
-          context: `Dokument: ${report.documentName}\nExecutive Summary: ${report.executiveSummary}\nRisiken: ${report.contractualRisks.map(r => r.description).join("; ")}`,
-          documentName: report.documentName,
-          companyName: "Ihr Baumeister-Fachbetrieb",
-          viennaDistrict: report.viennaDistrict || "Wien"
-        })
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        setCustomGeneratedLetter(data);
-      } else {
-        throw new Error("Fehler bei Schreiben-Generierung");
-      }
-    } catch {
-      setCustomGeneratedLetter({
-        letterTitle: type,
-        subject: `${type} gem. ÖNORM B 2110 – Projekt ${report.documentName}`,
-        salutation: "Sehr geehrte Damen und Herren der Bauleitung / ÖBA,",
-        bodyParagraphs: [
-          `im Rahmen unserer fundierten Kalkulationsprüfung zum Bauvorhaben '${report.documentName}' legen wir hiermit fristgerecht Folgendes vor:`,
-          `Aufgrund von Abweichungen bezüglich ÖNORM B 2110 und ÖNORM B 2061 müssen Vorhalte- und Sicherungspflichten vor Arbeitsbeginn formell vereinbart werden.`,
-          `Wir bitten um schriftliche Freigabe und Bestätigung der geänderten Positionen.`
-        ],
-        normParagraphs: [
-          "ÖNORM B 2110 § 7.4 (Mehrkostenforderung bei Behinderung)",
-          "ÖNORM B 2061 (Ausweisung verbrauchsunabhängiger Nebenkosten)"
-        ],
-        closing: "Mit freundlichen Grüßen,\nIhr Baumeister-Fachbetrieb GmbH"
-      });
-    } finally {
-      setIsGeneratingLetter(false);
-    }
+      const generated=await requestAi('/api/ai/generate-letter',{
+        letterType:type,context:`Dokument: ${report.documentName}\n${report.executiveSummary}\n${report.contractualRisks.map(r=>r.description).join('; ')}`,
+        documentName:report.documentName,companyName:report.companyType,viennaDistrict:report.viennaDistrict
+      },letterResult,fetch,attempt.signal);
+      if(current()){resetCopyFeedback();setCustomGeneratedLetter(generated);}
+    }catch(error){if(current())setLetterError((error as Error).message);}
+    finally{if(attempt.finish()&&sourceRef.current===source)setIsGeneratingLetter(false);}
   };
-
-  const handleAskReportAi = async (queryText: string) => {
-    if (!queryText.trim()) return;
-    const q = queryText.trim();
-    setIsAiLoading(true);
-
+  const handleAskReportAi = async(queryText:string) => {
+    if(!ownsControls()||!queryText.trim())return;const attempt=tools.current.begin('chat');if(!attempt)return;const source=report;
+    const current=()=>attempt.current()&&sourceRef.current===source;
+    const q=queryText.trim();setIsAiLoading(true);setChatError(null);
     try {
-      const res = await fetch("/api/voice-chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          history: [{ role: "user", text: `Frage zum Bericht '${report.documentName}': ${q}` }],
-          customText: report.executiveSummary,
-          companyType: "Baumeister",
-          viennaDistrict: "Wien"
-        })
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        setReportAiHistory(prev => [...prev, { q, a: data.replyText || "Antwort zur ÖNORM-Prüfung wurde generiert." }]);
-      } else {
-        throw new Error("Fehler beim Abrufen");
-      }
-    } catch {
-      setReportAiHistory(prev => [...prev, { 
-        q, 
-        a: "Empfehlung nach ÖNORM B 2110: Dokumentieren Sie Bedenken vor Arbeitsbeginn schriftlich und verlangen Sie eine formelle Nachtragsvereinbarung vor Unterzeichnung." 
-      }]);
-    } finally {
-      setIsAiLoading(false);
-      setReportAiQuery("");
-    }
+      const data=await requestAi('/api/voice-chat',{history:[{role:'user',text:q}],customText:report.executiveSummary,companyType:report.companyType,viennaDistrict:report.viennaDistrict},chatResult,fetch,attempt.signal);
+      if(current()){setReportAiHistory(prev=>[...prev,{q,a:data.replyText}]);setReportAiQuery(prev=>prev.trim()===q?'':prev);}
+    }catch(error){if(current())setChatError((error as Error).message);}
+    finally{if(attempt.finish()&&sourceRef.current===source)setIsAiLoading(false);}
   };
 
-  const copyClauseToClipboard = (text: string, id: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedIndex(id);
-    setTimeout(() => setCopiedIndex(null), 2000);
-  };
+  const copyClauseToClipboard=(text:string,id:string)=>{if(ownsControls())void copies.current.copy(text,id);};
 
   const toggleSection = (section: string) => {
+    if(!ownsControls())return;
     setExpandedSections(prev => ({ ...prev, [section]: !prev[section] }));
   };
 
-  const handlePrint = () => {
-    window.print();
+  const handleExportText=()=>{if(!ownsControls())return;
+    setOutputError(null);setOutputNotice(null);
+    try{downloadReport(report,{document,url:URL,later:callback=>setTimeout(callback,1000)});setOutputNotice(TXT_HANDOFF);}
+    catch{setOutputError('TXT-Download konnte nicht gestartet werden. Der Bericht bleibt erhalten. Bitte erneut versuchen.');}
   };
+  const handlePrint=()=>{if(!ownsControls())return;setOutputError(null);setOutputNotice(null);try{setOutputNotice(requestReportPrint(()=>window.print()));}catch{setOutputError('Druckdialog konnte nicht geöffnet werden. Bitte erneut versuchen oder den vollständigen Bericht als TXT sichern.');}};
 
   const copyLetter = () => {
-    if (!report.clarificationLetter) return;
+    if (!ownsControls()||!report.clarificationLetter) return;
     const { subject, salutation, body, bullets, closing } = report.clarificationLetter;
     const text = `${subject}\n\n${salutation}\n\n${body}\n\n${bullets.map(b => "- " + b).join("\n")}\n\n${closing}`;
-    navigator.clipboard.writeText(text);
-    setCopiedLetter(true);
-    setTimeout(() => setCopiedLetter(false), 2000);
+    void copies.current.copy(text,'letter');
   };
 
   return (
@@ -163,26 +126,35 @@ export default function AnalysisReport({ report, onBack }: AnalysisReportProps) 
       <header className="bg-white border-b border-zinc-200 sticky top-0 z-40 print:hidden">
         <div className="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between">
           <button 
-            onClick={onBack}
+            onClick={()=>{if(ownsControls())onBack();}}
             className="flex items-center gap-2 text-zinc-500 hover:text-zinc-900 font-medium transition-colors"
           >
             <ArrowLeft className="w-5 h-5" />
             <span>Zurück</span>
           </button>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 flex-wrap">
+            <button onClick={handleExportText} className="border rounded-xl px-4 py-2">TXT herunterladen</button>
             <button
               onClick={handlePrint}
               className="flex items-center gap-2 px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-medium transition-colors shadow-sm"
             >
               <Download className="w-4 h-4" />
-              <span>PDF exportieren</span>
+              <span>Drucken / PDF</span>
             </button>
           </div>
         </div>
       </header>
 
+      {report.id.startsWith("demo-") && <p className="max-w-4xl mx-auto p-4 bg-amber-50 border border-amber-300">Beispielbericht — keine Analyse eines von dir eingereichten Dokuments.</p>}
+      {isGeneratingLetter&&<div className="max-w-4xl mx-auto p-4 print:hidden"><p role="status">Brief wird angefragt; der vorige Brief bleibt sichtbar.</p><button type="button" className="min-h-[44px] px-4 border rounded-xl" onClick={()=>cancelTool('letter')}>Briefanfrage abbrechen</button></div>}
+      {isAiLoading&&<div className="max-w-4xl mx-auto p-4 print:hidden"><p role="status">Antwort wird angefragt.</p><button type="button" className="min-h-[44px] px-4 border rounded-xl" onClick={()=>cancelTool('chat')}>Antwortanfrage abbrechen</button></div>}
+      {letterError && <p role="alert" className="max-w-4xl mx-auto p-4 bg-amber-50 print:hidden">{letterError}</p>}
+      {chatError && <p role="alert" className="max-w-4xl mx-auto p-4 bg-amber-50 print:hidden">{chatError}</p>}
       {/* REPORT CONTENT */}
-      <main className="max-w-4xl mx-auto px-6 mt-8 space-y-6 print:m-0 print:p-0">
+      {copyPending && <p role="status" className="max-w-4xl mx-auto p-4 print:hidden">Text wird kopiert…</p>}
+      {outputNotice && <p role="status" className="max-w-4xl mx-auto p-4 bg-blue-50 print:hidden">{outputNotice}</p>}
+      {outputError && <p role="alert" className="max-w-4xl mx-auto p-4 bg-amber-50 print:hidden">{outputError}</p>}
+      <main className="max-w-4xl mx-auto px-6 mt-8 space-y-6 print:hidden">
         
         {/* Title & Overall Score */}
         <div className="bg-white rounded-3xl p-8 border border-zinc-200 shadow-sm print:border-none print:shadow-none">
@@ -535,7 +507,7 @@ export default function AnalysisReport({ report, onBack }: AnalysisReportProps) 
                 </div>
                 <div>
                   <h2 className="text-xl font-semibold text-white text-left">ÖNORM-Schreiben & Ansprüche (AI Generator)</h2>
-                  <p className="text-xs text-zinc-400">1-Klick Erstellung rechtssicherer Mitteilungen an ÖBA / Bauleitung</p>
+                  <p className="text-xs text-zinc-400">Entwurf für Mitteilungen an ÖBA / Bauleitung. Vor Verwendung fachlich prüfen.</p>
                 </div>
               </div>
               {expandedSections.letter ? <ChevronUp className="w-5 h-5 text-zinc-400" /> : <ChevronDown className="w-5 h-5 text-zinc-400" />}
@@ -613,13 +585,13 @@ export default function AnalysisReport({ report, onBack }: AnalysisReportProps) 
 
                 <div className="flex justify-end print:hidden">
                   <button 
+                    disabled={copyPending} aria-label="Text in Zwischenablage kopieren"
                     onClick={() => {
+                      if(!ownsControls())return;
                       const text = customGeneratedLetter 
                         ? `${customGeneratedLetter.subject}\n\n${customGeneratedLetter.salutation}\n\n${customGeneratedLetter.bodyParagraphs.join("\n\n")}\n\nÖNORM-Verweise:\n${customGeneratedLetter.normParagraphs.join("\n")}\n\n${customGeneratedLetter.closing}`
                         : `${report.clarificationLetter?.subject}\n\n${report.clarificationLetter?.salutation}\n\n${report.clarificationLetter?.body}\n\n${report.clarificationLetter?.bullets.join("\n")}\n\n${report.clarificationLetter?.closing}`;
-                      navigator.clipboard.writeText(text);
-                      setCopiedLetter(true);
-                      setTimeout(() => setCopiedLetter(false), 2000);
+                      void copies.current.copy(text,'letter');
                     }}
                     className="flex items-center gap-2 px-6 py-3 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-700 rounded-xl font-medium transition-colors shadow-sm"
                   >
@@ -678,14 +650,14 @@ export default function AnalysisReport({ report, onBack }: AnalysisReportProps) 
                 <input
                   type="text"
                   value={reportAiQuery}
-                  onChange={(e) => setReportAiQuery(e.target.value)}
+                  onChange={(e) => {if(ownsControls())setReportAiQuery(e.target.value);}}
                   onKeyDown={(e) => e.key === "Enter" && handleAskReportAi(reportAiQuery)}
                   placeholder="Frage an den RiskBau AI Assistenten stellen..."
                   className="flex-1 min-h-[48px] px-4 py-3 bg-white border border-zinc-200 rounded-xl text-zinc-900 placeholder:text-zinc-400 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-none text-sm shadow-2xs"
                 />
                 <button
                   onClick={() => handleAskReportAi(reportAiQuery)}
-                  disabled={isAiLoading}
+                  disabled={isAiLoading || !reportAiQuery.trim()}
                   className="min-h-[48px] px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-medium text-sm transition-colors flex items-center gap-2 shadow-sm shrink-0"
                 >
                   <Send className="w-4 h-4" />
@@ -704,6 +676,7 @@ export default function AnalysisReport({ report, onBack }: AnalysisReportProps) 
                     <p className="text-zinc-600 text-sm leading-relaxed pl-6">{item.a}</p>
                     <div className="pl-6 pt-1">
                       <button
+                        disabled={copyPending} aria-label={`Antwort ${idx+1} kopieren`}
                         onClick={() => copyClauseToClipboard(item.a, `ai-${idx}`)}
                         className="text-xs text-blue-600 hover:text-blue-800 font-medium inline-flex items-center gap-1"
                       >
@@ -720,10 +693,14 @@ export default function AnalysisReport({ report, onBack }: AnalysisReportProps) 
         </div>
         
       </main>
+      <section aria-label="Vollständiger Druckbericht" className="report-print-only" data-testid="complete-print-report"><pre>{reportText(report)}</pre></section>
 
       {/* PRINT SPECIFIC STYLES */}
       <style dangerouslySetInnerHTML={{__html: `
+        .report-print-only { display: none; }
         @media print {
+          .report-print-only { display: block; margin: 0; padding: 0; }
+          .report-print-only pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 10pt/1.5 sans-serif; }
           body { background: white !important; }
           .print\\:hidden { display: none !important; }
           .print\\:border-none { border: none !important; }

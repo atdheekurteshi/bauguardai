@@ -6,16 +6,14 @@ test.describe('Dashboard Feature Simplification', () => {
     await page.goto('/');
 
     // We need to bypass the landing page and auth to get to the dashboard.
-    // Assuming the flow: Landing -> Click "Jetzt Dokument prüfen" -> Auth Screen -> Fill form -> Dashboard
+    // Flow: Landing -> Click "Jetzt Dokument prüfen" -> Local demo profile -> Dashboard
 
     // 1. Landing Page: Click CTA
     await page.getByRole('button', { name: 'Jetzt Dokument prüfen' }).click();
 
-    // 2. Auth Screen: Login as existing user to save time
-    // The auth screen opens in login mode ("Willkommen zurück"), so no toggle is needed.
-    await page.getByPlaceholder('m.hofer@hofer-bau.at').fill('test@example.com');
-    await page.getByPlaceholder('••••••••').fill('Passwort123!'); // must meet the password complexity rules
-    await page.getByRole('button', { name: 'Anmelden' }).click();
+    // 2. Local demo profile: only a display name is needed (no password, no real account)
+    await page.getByLabel('Lokaler Anzeigename').fill('Test Bau GmbH');
+    await page.getByRole('button', { name: 'Lokalen Demo-Arbeitsbereich öffnen' }).click();
 
     // Wait for Dashboard to load (checking for the welcome message)
     await expect(page.getByRole('heading', { name: 'Lass uns ein Dokument prüfen.' })).toBeVisible();
@@ -83,11 +81,6 @@ test.describe('Dashboard Feature Simplification', () => {
   });
 
   test('Empty State: History tab should show friendly empty state', async ({ page }) => {
-    // The app seeds a demo report on first visit, so clear the history first.
-    await page.getByRole('button', { name: 'Verlauf' }).click();
-    await page.getByRole('button', { name: 'Alle Einträge löschen' }).click();
-    await page.getByRole('button', { name: 'Jetzt erstes Dokument prüfen' }).click();
-
     // Navigate to History tab
     await page.getByRole('button', { name: 'Verlauf' }).click(); // Mobile or Desktop nav
 
