@@ -1,232 +1,189 @@
+import {createReportClipboardGate} from './lib/reportActions';
+import React from "react";
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import LandingPage from "./components/LandingPage";
-import Dashboard from "./components/Dashboard";
+import Dashboard, {type DocumentDraft} from "./components/Dashboard";
 import AnalysisReport from "./components/AnalysisReport";
 import PricingPage from "./components/PricingPage";
 import AuthScreen from "./components/AuthScreen";
 import { User, AnalysisResult } from "./types";
 
+import {createAnalysisRunner, AnalysisCancelled} from "./lib/analysisLifecycle";
+import {createDemoSession} from "./lib/demoSession";
+import { createReportHistory, recoverReport } from "./lib/reportHistory";
+
 export default function App() {
-  const [activeScreen, setActiveScreen] = useState<"landing" | "login" | "dashboard" | "report" | "pricing">("landing");
+  const viewRevision=useRef(0),renderedView=viewRevision.current;
+  const [activeScreen, commitScreen] = useState<"landing" | "login" | "dashboard" | "report" | "pricing">("landing");
+  const screenRef=useRef(activeScreen);
+  const setActiveScreen=(value:React.SetStateAction<typeof activeScreen>)=>{
+    const next=typeof value==='function'?value(screenRef.current):value;
+    if(next!==screenRef.current)viewRevision.current++;
+    screenRef.current=next;commitScreen(next);
+  };
   const [user, setUser] = useState<User | null>(null);
-  const [activeReport, setActiveReport] = useState<AnalysisResult | null>(null);
-  const [history, setHistory] = useState<AnalysisResult[]>([]);
-
-  // Load state on mount - strictly run once
-  useEffect(() => {
-    // 1. Load user session
-    const storedSession = localStorage.getItem("userSession");
-    if (storedSession) {
-      try {
-        const parsedUser = JSON.parse(storedSession);
-        setUser(parsedUser);
-        setActiveScreen("dashboard");
-      } catch (e) {
-        localStorage.removeItem("userSession");
-      }
+  // The current document can survive a report round trip. It stays in memory for this local profile.
+  const documentDraft = useRef<DocumentDraft | null>(null);
+  const [activeReport, commitActiveReport] = useState<AnalysisResult | null>(null);
+  const activeReportRef=useRef(activeReport);
+  const setActiveReport=(value:AnalysisResult|null)=>{if(value!==activeReportRef.current)viewRevision.current++;activeReportRef.current=value;commitActiveReport(value);};
+  const [returnReportId,setReturnReportId]=useState<string|null>(null);
+  const [history, commitHistory] = useState<AnalysisResult[]>([]);
+  const confirmedHistory=useRef<AnalysisResult[]|null>(null);
+  const setHistory=(items:AnalysisResult[])=>{confirmedHistory.current=items;commitHistory(items);};
+  const sessionGeneration=useRef(0),selectionGeneration=sessionGeneration.current;
+  const mounted=useRef(true);
+  const currentSession=()=>mounted.current&&selectionGeneration===sessionGeneration.current;
+  const updateDocumentDraft = (draft: DocumentDraft | null) => {
+    if (currentSession() && renderedView === viewRevision.current && screenRef.current === 'dashboard') {
+      documentDraft.current = draft;
     }
+  };
 
-    // 2. Load history or seed with highly realistic initial Wien sample
-    const storedHistory = localStorage.getItem("bauAnalyseHistory");
-    if (storedHistory) {
-      try {
-        const parsedHistory = JSON.parse(storedHistory);
-        setHistory(parsedHistory);
-      } catch (e) {
-        // Fallback seed
-        seedInitialHistory();
+  const reportClipboardGate=useRef(createReportClipboardGate());
+  const demoStore=useRef<ReturnType<typeof createDemoSession>|null>(null);
+  const [sessionError,setSessionError]=useState<string|null>(null);
+  const historyStore = useRef<ReturnType<typeof createReportHistory> | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyReady, setHistoryReady] = useState(false);
+  const [pendingReport,setPendingReport]=useState<AnalysisResult|null>(null);
+  const pendingRef=useRef<AnalysisResult|null>(null);
+  const retainReport=(report:AnalysisResult|null)=>{pendingRef.current=report;setPendingReport(report);};
+  const [recoveryNotice,setRecoveryNotice]=useState<string|null>(null);
+  const confirmClose=()=>!pendingRef.current||window.confirm('Ungespeicherter Bericht: Vor dem Schließen als TXT sichern. Ansicht trotzdem schließen? Downloads und gespeicherter Verlauf bleiben unverändert.');
+  const [analysisPending,setAnalysisPending]=useState(false);
+  const analysisRunner=useRef<ReturnType<typeof createAnalysisRunner>|null>(null);
+  analysisRunner.current ??= createAnalysisRunner(fetch,busy=>{if(mounted.current)setAnalysisPending(busy);});
+  const cancelDisplayedAnalysis=analysisRunner.current.captureCancel();
+  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;sessionGeneration.current++;analysisRunner.current?.invalidate();};},[]);
+  const reloadHistory = () => {
+    if(analysisRunner.current?.isBusy())return;
+    try {
+      historyStore.current ??= createReportHistory(window.localStorage);
+      const loaded=historyStore.current.load();setHistory(loaded);
+      const pending=pendingRef.current;
+      if(!pending && activeReportRef.current){
+        const saved=loaded.find(item=>item.id===activeReportRef.current!.id)??null;
+        setActiveReport(saved);
+        if(!saved){setReturnReportId(null);setActiveScreen(screen=>screen==='report'?'dashboard':screen);}
       }
-    } else {
-      seedInitialHistory();
+      if(pending&&loaded.some(item=>item.id===pending.id&&JSON.stringify(item)===JSON.stringify(pending))){retainReport(null);setRecoveryNotice('Neuladen bestätigt den gespeicherten Bericht. Keine neue Analyse angefordert.');}
+      setHistoryReady(true);
+      setHistoryError(null);
+    } catch {
+      confirmedHistory.current=null;
+      setHistoryReady(false);
+      setHistoryError("Verlauf konnte nicht geladen werden. Gespeicherte Daten bleiben erhalten. Bitte Verlauf neu laden.");
     }
-  }, []);
-
-  const seedInitialHistory = () => {
-    const demoOldReport: AnalysisResult = {
-      id: "demo-case-1210-wien",
-      createdAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(), // 3 days ago
-      documentName: "Ausschreibung_Donaustadt_Baumeister_DUMP_CHECK.pdf",
-      documentType: "Ausschreibung",
-      companyType: "Baumeister",
-      viennaDistrict: "1220 Wien (Donaustadt)",
-      executiveSummary: "Dieses Ausschreibungsverfahren für ein Kleingartenvorhaben im 22. Wiener Gemeindebezirk weist signifikante kalkulatorische Risiken auf. Drei essenzielle Baustellensicherungs-Positionen wurden vertraglich dem Auftragnehmer unentgeltlich aufgebürdet, obwohl diese nach ÖNORM B 2061 gesondert kalkuliert gehören. Zudem liegt das Angebot für Erdaushubarbeiten 35% unter marktüblichen Wiener Durchschnittstarifen.",
-      overallRiskScore: "High",
-      overallRiskJustification: "Die vertragliche Verpflichtung zur kostenfreien Gehwegreinigung nach MA 48 Regelungen und ungedeckte Entsorgungen von belastetem Boden hebeln die Deckung aus. Die kalkulierten Aushubpreise von EUR 11,-/m3 führen unweigerlich zu Verlusten.",
-      costBreakdown: [
-        {
-          position: "Aushub & Verfüllung Feld 4",
-          category: "Erdarbeiten",
-          amount: 11000,
-          percentage: 22,
-          justification: "Massiv unterbepreist. Wiener Standard liegt bei min. EUR 18,50/m3."
-        },
-        {
-          position: "Fundamentplatte C25/30",
-          category: "Betonarbeiten",
-          amount: 28500,
-          percentage: 57,
-          justification: "Marktüblicher Preisdeckungs-Beitrag, stabil kalkuliert."
-        },
-        {
-          position: "Transportzuschlag Donaustadt",
-          category: "Logistik",
-          amount: 10500,
-          percentage: 21,
-          justification: "Akzeptabel, sofern Zufahrtsgenehmigungen bauseits vorliegen."
-        }
-      ],
-      contractualRisks: [
-        {
-          riskType: "Pönal-Klausel bei Verzögerung",
-          severity: "High",
-          description: "Vertragspflicht für EUR 1.800 Pönal je Kalendertag Verzug ohne verschuldensunabhängigen Ausschluss.",
-          contractualImpact: "Im Falle von witterungsbedingtem Stillstand droht herber Gewinnentzug."
-        },
-        {
-          riskType: "Besenreine Übergabe Klausel",
-          severity: "Medium",
-          description: "Auftragnehmer haftet für die Reinhaltung aller benachbarten Gemeindestraßen des Magistrats während der gesamten Rohbauzeit.",
-          contractualImpact: "Erfordert wöchentliche Kehrmaschinenmiete, ca. EUR 400,- Zusatzaufwand je Woche."
-        }
-      ],
-      missingPositions: [
-        {
-          positionName: "Baustelleneinrichtung & Schutzwände",
-          estimatedCostImpact: "EUR 3.500 - EUR 5.200",
-          whyEssential: "Das LV enthält keine separate Vergütung für Bauzäune oder Gehwegsicherungen.",
-          austrianNormReference: "ÖNORM B 2061 Abs. 4.3"
-        },
-        {
-          positionName: "Baustrom- & Wasseranschluss",
-          estimatedCostImpact: "EUR 1.200 - EUR 2.000",
-          whyEssential: "Die Kosten für temporäre Magistrats-Ansuchen und Installationen sind im LV auf den Maurer ausgelagert.",
-          austrianNormReference: "ÖNORM B 2110 weiche Klauseln"
-        }
-      ],
-      underpricedPositions: [
-        {
-          positionName: "Bodenabtransport unbelastet MA 48",
-          offeredPrice: "EUR 15,- / Tonne",
-          marketStandardPrice: "EUR 29,- / Tonne",
-          projectedLoss: "EUR 3.400,- Gesamtverlust",
-          explanation: "In Wien sind Abgabengebühren für Deponien strikt reguliert. Bei EUR 15,- zahlen Sie für jede Tonne Deponiegebühr drauf."
-        }
-      ],
-      hiddenCosts: [
-        {
-          potentialCostName: "Untergrundhindernisse & alte Fundamente",
-          estimatedImpact: "Kosten nach tatsächlichem Zeitaufwand (Regiestunden)",
-          triggerCondition: "Beim Baggern im Altbaugebiet treten alte Ziegelreste im Erdreich auf."
-        }
-      ],
-      questionsBeforeSigning: [
-        "Wer übernimmt die Gebühr für die Straßensperre nach MA 46 (Verkehrsorganisation)?",
-        "Sind eventuelle Bodensanierungs-Zertifikate im Pauschalpreis enthalten?",
-        "Kann die Pönal-Regelung an verschuldeten Verzug gekoppelt werden?"
-      ],
-      recommendations: [
-        "Ergänzen Sie ein Begleitschreiben, das Baustelleneinrichtung und Gehwegsperrung explizit als separate Mehrkosten ausweist.",
-        "Koppeln Sie Erdarbeiten an die Beschaffenheitsklasse ÖNORM B 2205 (Lockerboden), um Felsmehrkosten abzufedern."
-      ],
-      alternativeOffer: {
-        title: "Kalkulierter Sanierungs-Kostenvoranschlag (ÖNORM-Alternative)",
-        description: "Automatisch korrigiertes Richtangebot für Baumeisterleistungen im 22. Wiener Gemeindebezirk unter Berücksichtigung fehlender Sicherheits- und Reinigungsleistungen.",
-        items: [
-          {
-            position: "Aushub & Verfüllung Feld 4 (ÖNORM B 2205)",
-            quantity: "1.000 m3",
-            unit: "m3",
-            unitPrice: 19.50,
-            totalPrice: 19500,
-            isCorrection: true,
-            reason: "Preiskorrektur auf Wiener Ortsübliche Standards (EUR 18,50 - 22,00/m3) zur Vermeidung von Unterdeckung."
-          },
-          {
-            position: "Baustelleneinrichtung & Schutzwände (ÖNORM B 2061)",
-            quantity: "1 Pauschale",
-            unit: "psch",
-            unitPrice: 4800.00,
-            totalPrice: 4800,
-            isCorrection: true,
-            reason: "Nachträglich eingefügt. Bauzaun und Gehwegsicherung sind gesetzlich vorgeschrieben."
-          },
-          {
-            position: "Fundamentplatte C25/30",
-            quantity: "150 m3",
-            unit: "m3",
-            unitPrice: 190.00,
-            totalPrice: 28500,
-            isCorrection: false,
-            reason: "Übernahme der bestehenden korrekten Mischgutpreise."
-          },
-          {
-            position: "Besenreine Übergabe & Staubbeseitigung (MA 48 konform)",
-            quantity: "1 Pauschale",
-            unit: "psch",
-            unitPrice: 2400.00,
-            totalPrice: 2400,
-            isCorrection: true,
-            reason: "Notwendige Ergänzung für wöchentliche Kehrmaschinennutzung während der Rohbauphase."
-          }
-        ],
-        totalSum: 55200
-      },
-      clarificationLetter: {
-        subject: "Dringende Rückfragen und Ergänzungsvorschlag bzgl. Ausschreibung Donaustadt (Kleingartenvorhaben)",
-        salutation: "An die zuständige Bauleitung / Vergabestelle,",
-        body: "wir beziehen uns auf die oben genannte Ausschreibung für Baumeisterarbeiten im 22. Wiener Gemeindebezirk. Nach eingehender technischer und kalkulatorischer Prüfung gemäß ÖNORM B 2110 weisen wir höflich auf ungedeckte Leistungspositionen hin, welche zur Gewährleistung der Baustellensicherheit und Qualität präzisiert werden müssen:",
-        bullets: [
-          "In den vorliegenden Ausschreibungsunterlagen fehlt eine gesonderte Position für die Baustelleneinrichtung und Gehwegsicherung (ÖNORM B 2061 Abs. 4.3). Bitte um Definition, ob dies bauseits gestellt wird.",
-          "Die Kostenbelastung bezüglich Reinigung und Staubschutz während der Rohbauzeit berührt Wiener Magistratsregelungen (MA 48). Wir bitten um Bestätigung der Kostentragung durch den Auftraggeber.",
-          "Bezüglich der Erdarbeiten liegt der angegebene Richtpreis von EUR 11,-/m3 eklatant unter den deponie- und maschinentechnischen Mindesttarifen für unbelasteten Wiener Aushub. Wir beantragen eine Klassifizierung nach ÖNORM B 2205."
-        ],
-        closing: "Mit freundlichen Grüßen,\n[Ihr Unternehmen / Baumeister GmbH]"
-      }
-    };
-    const initialList = [demoOldReport];
-    setHistory(initialList);
-    localStorage.setItem("bauAnalyseHistory", JSON.stringify(initialList));
+  };
+  const reloadVisibleHistory=()=>{if(currentSession()&&renderedView===viewRevision.current)reloadHistory();};
+  const ownsProfileTransition=()=>currentSession()&&renderedView===viewRevision.current;
+  const loadDemoProfile=()=>{
+    if(!ownsProfileTransition())return;
+    const pending=pendingRef.current;
+    if(!confirmClose()||!ownsProfileTransition()||pendingRef.current!==pending)return;
+    sessionGeneration.current++;documentDraft.current=null;retainReport(null);setRecoveryNotice(null);
+    analysisRunner.current?.invalidate();setActiveReport(null);setReturnReportId(null);
+    setUser(null);setActiveScreen("landing");setHistory([]);setHistoryReady(false);setHistoryError(null);historyStore.current=null;
+    try{demoStore.current ??= createDemoSession(window.localStorage);const profile=demoStore.current.load();setSessionError(null);
+      if(profile){setUser(profile);setActiveScreen("dashboard");reloadHistory();}
+    }catch{setSessionError("Gespeichertes Demoprofil konnte nicht geprüft werden. Daten bleiben erhalten. Bitte erneut prüfen oder das lokale Profil schließen.");}
+  };
+  useEffect(()=>{loadDemoProfile();},[]);
+  const saveHistory = (updated: AnalysisResult[]) => {
+    try {
+      if (!historyReady || !historyStore.current) throw new Error('Verlauf nicht bereit');
+      historyStore.current.save(updated);
+      setHistory(updated);
+      setHistoryError(null);
+      return true;
+    } catch {
+      setHistoryReady(false);
+      setHistoryError("Speichern nicht bestätigt. Offenen Bericht als TXT sichern und Verlauf neu laden. Das gespeicherte Ergebnis wird beim Neuladen geprüft.");
+      return false;
+    }
   };
 
   // Sync state helpers
   const handleAuthSuccess = (authenticatedUser: User) => {
-    setUser(authenticatedUser);
-    localStorage.setItem("userSession", JSON.stringify(authenticatedUser));
-    setActiveScreen("dashboard");
+    if(!ownsProfileTransition()||user!==null||screenRef.current!==activeScreen||!['login','dashboard','report'].includes(activeScreen))return;
+    if(pendingRef.current)throw Error('Offenen Bericht zuerst sichern oder ausdrücklich verwerfen.');
+    sessionGeneration.current++;
+    documentDraft.current = null;
+    analysisRunner.current?.invalidate();setActiveReport(null);setReturnReportId(null);
+    try{if(!demoStore.current)throw Error();const saved=demoStore.current.save(authenticatedUser);setUser(saved);setSessionError(null);setActiveScreen("dashboard");reloadHistory();}
+    catch(error){setSessionError("Speichern des Demoprofils nicht bestätigt. Bitte gespeichertes Profil prüfen und erneut versuchen.");throw error;}
   };
 
   const handleLogout = () => {
-    setUser(null);
-    localStorage.removeItem("userSession");
-    setActiveScreen("landing");
+    if(!ownsProfileTransition())return;
+    const pending=pendingRef.current;
+    if(!confirmClose()||!ownsProfileTransition()||pendingRef.current!==pending)return;
+    sessionGeneration.current++;documentDraft.current=null;retainReport(null);setRecoveryNotice(null);
+    analysisRunner.current?.invalidate();setActiveReport(null);setReturnReportId(null);
+    setUser(null);setActiveScreen("landing");setHistory([]);setHistoryReady(false);setHistoryError(null);historyStore.current=null;
+    try{if(!demoStore.current)throw Error();demoStore.current.close();setSessionError(null);}
+    catch{setSessionError("Ansicht geschlossen, dauerhaftes Schließen aber nicht bestätigt. Beim Neuladen kann das alte Demoprofil wieder erscheinen. Bitte lokales Profil erneut schließen oder gespeichertes Profil prüfen.");}
   };
 
-  const handleSelectReport = (storedReport: AnalysisResult) => {
-    setActiveReport(storedReport);
+  const handleSelectReport = (storedReport: AnalysisResult, origin:'history'|'analysis'='analysis') => {
+    if(!currentSession())return;
+    if(origin==='history'&&(renderedView!==viewRevision.current||screenRef.current!=='dashboard'))return;
+    if(analysisRunner.current?.isBusy())return;
+    if(pendingRef.current&&pendingRef.current!==storedReport){setRecoveryNotice('Offenen Bericht zuerst speichern, als TXT sichern oder ausdrücklich verwerfen.');return;}
+    const source=origin==='analysis'&&pendingRef.current===storedReport?storedReport:confirmedHistory.current?.find(item=>item.id===storedReport.id);
+    if(!source){setRecoveryNotice('Bericht nicht im bestätigten Verlauf. Bitte Verlauf prüfen und einen gespeicherten Bericht erneut öffnen.');return;}
+    if(origin==='history'&&confirmedHistory.current!==history)return;
+    setReturnReportId(origin==='history'?source.id:null);
+    setActiveReport(source);
     setActiveScreen("report");
   };
 
+  const ownsHistoryMutation=()=>currentSession()&&renderedView===viewRevision.current&&screenRef.current==='dashboard'&&confirmedHistory.current===history&&historyReady&&!analysisRunner.current?.isBusy()&&!pendingRef.current;
   const handleClearHistory = () => {
-    setHistory([]);
-    localStorage.setItem("bauAnalyseHistory", JSON.stringify([]));
+    if(!currentSession()||renderedView!==viewRevision.current||screenRef.current!=='dashboard')return;
+    if(confirmedHistory.current!==history){setRecoveryNotice('Verlauf wurde geändert oder neu geladen. Bitte aktuelle Berichte prüfen und erneut bestätigen.');return;}
+    if(analysisRunner.current?.isBusy()||pendingRef.current)return;
+    if(!window.confirm('Alle Berichte aus diesem gemeinsamen Browser-Verlauf entfernen und offenen Bericht schließen? Downloads und bereits gesendete Daten bleiben unverändert.'))return;
+    if(!ownsHistoryMutation())return;
+    if(saveHistory([])){setActiveReport(null);setReturnReportId(null);setActiveScreen('dashboard');setRecoveryNotice('Lokaler Verlauf geleert. Downloads und bereits gesendete Daten bleiben unverändert.');}
   };
 
   const handleDeleteHistoryItem = (id: string) => {
+    if(!currentSession()||renderedView!==viewRevision.current||screenRef.current!=='dashboard')return;
+    if(confirmedHistory.current!==history){setRecoveryNotice('Verlauf wurde geändert oder neu geladen. Bitte aktuelle Berichte prüfen und erneut bestätigen.');return;}
+    if(analysisRunner.current?.isBusy()||pendingRef.current)return;
     const updated = history.filter(item => item.id !== id);
-    setHistory(updated);
-    localStorage.setItem("bauAnalyseHistory", JSON.stringify(updated));
+    if(!history.some(item=>item.id===id)||!window.confirm('Diesen Bericht aus dem gemeinsamen Browser-Verlauf entfernen? Downloads bleiben unverändert.'))return;
+    if(!ownsHistoryMutation())return;
+    if(!saveHistory(updated))return false;
+    if(activeReport?.id===id){setActiveReport(null);setReturnReportId(null);setActiveScreen('dashboard');}
+    return true;
+  };
+
+  const ownsPendingReport=()=>currentSession()&&renderedView===viewRevision.current&&pendingReport!==null&&pendingRef.current===pendingReport;
+  const retryReportSave=()=>{
+    const report=pendingRef.current;if(!ownsPendingReport()||!report||!historyReady||confirmedHistory.current!==history||analysisRunner.current?.isBusy())return;
+    try{if(saveHistory(recoverReport(history,report))){retainReport(null);setRecoveryNotice('Bericht lokal gespeichert. Keine neue Analyse angefordert.');}}
+    catch{setRecoveryNotice('Speichern ohne Überschreiben nicht möglich. Offenen Bericht als TXT sichern oder Verlauf prüfen. Kein gespeicherter Bericht wurde entfernt.');}
+  };
+  const discardReport=()=>{
+    if(!ownsPendingReport()||analysisRunner.current?.isBusy()||!confirmClose())return;
+    if(!ownsPendingReport()||analysisRunner.current?.isBusy())return;
+    retainReport(null);setActiveReport(null);setReturnReportId(null);setActiveScreen('dashboard');setRecoveryNotice('Ungespeicherte Ansicht geschlossen. Gespeicherter Verlauf und Downloads bleiben unverändert.');
   };
 
   const handleSelectPlan = (planName: "Free" | "Starter" | "Professional") => {
+    if(!ownsProfileTransition()||screenRef.current!=='pricing'||pendingRef.current||analysisRunner.current?.isBusy())return;
     if (user) {
       const updatedUser: User = { ...user, subscriptionPlan: planName };
-      setUser(updatedUser);
-      localStorage.setItem("userSession", JSON.stringify(updatedUser));
+      try{if(!demoStore.current)throw Error();const saved=demoStore.current.save(updatedUser);setUser(saved);setSessionError(null);}
+      catch{setSessionError("Demoplan nicht bestätigt gespeichert. Der bisherige Plan bleibt angezeigt. Bitte gespeichertes Profil prüfen.");}
     } else {
       // Direct signup redirect with preset plan
       setActiveScreen("login");
@@ -242,60 +199,50 @@ export default function App() {
     viennaDistrict: string;
     fileData?: { base64: string; mimeType: string } | null;
   }): Promise<AnalysisResult> => {
-    const response = await fetch("/api/analyze", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
+    if(!currentSession()||screenRef.current!=='dashboard')throw new AnalysisCancelled();
+    if(pendingRef.current)throw Error('Offenen Bericht zuerst speichern, als TXT sichern oder ausdrücklich verwerfen.');
+    if (!historyReady||confirmedHistory.current!==history) throw new Error("Verlauf bitte zuerst neu laden, bevor eine neue Analyse gestartet wird.");
+    if(!user)throw Error('Lokales Demoprofil bitte zuerst öffnen.');
+    return analysisRunner.current!.run(payload,report=>{
+      retainReport(report);setActiveReport(report);
+      if(saveHistory([report,...history]))retainReport(null);
     });
-
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(errorData.error || "Unerwarteter Fehler beim Server-Audit.");
-    }
-
-    const data = await response.json();
-    
-    // Add Client tracking metadata to parsed JSON
-    const reportWithMetadata: AnalysisResult = {
-      ...data,
-      id: "report-" + Date.now(),
-      createdAt: new Date().toISOString(),
-      documentName: payload.documentName || "Analyseprotokoll.txt",
-      documentType: payload.documentType,
-      companyType: payload.companyType,
-      viennaDistrict: payload.viennaDistrict
-    };
-
-    // Save newly analyzed item to history
-    const updatedHistory = [reportWithMetadata, ...history];
-    setHistory(updatedHistory);
-    localStorage.setItem("bauAnalyseHistory", JSON.stringify(updatedHistory));
-
-    return reportWithMetadata;
   };
 
   // Screen Router rendering switchboard with Zero-Trust Route Guarding
   return (
     <div className="bg-gray-50 min-h-screen text-gray-900 font-sans antialiased overflow-x-hidden" id="app-window">
+      <div role="note" className="bg-amber-50 border-b border-amber-300 p-4 text-sm print:hidden"><strong>Lokaler Demo-Arbeitsbereich.</strong> Kein verifiziertes Konto, keine bezahlten Berechtigungen. Demopläne lösen keinen Kauf aus. Der Verlauf ist unverschlüsselt und für diesen Browser gemeinsam; ein Profilwechsel trennt ihn nicht. KI-Zugriff wartet auf eine echte Server-Anmeldung. Bitte nur Beispieldokumente verwenden.</div>
+      {sessionError&&<div role="alert" className="bg-amber-50 border border-amber-400 p-4 print:hidden"><p>{sessionError}</p><button type="button" onClick={loadDemoProfile} className="underline min-h-[48px] mr-5">Gespeichertes Demoprofil prüfen</button><button type="button" onClick={handleLogout} className="underline min-h-[48px]">Lokales Profil erneut schließen</button></div>}
+      {historyError && <div role="alert" className="bg-amber-50 border border-amber-400 p-4 print:hidden">
+        <p>{historyError}</p><button type="button" disabled={analysisPending} onClick={reloadVisibleHistory} className="underline">Verlauf neu laden</button>
+      </div>}
+      {recoveryNotice&&<p role="status" className="p-4 print:hidden">{recoveryNotice}</p>}
+      {pendingReport&&<section aria-label="Ungespeicherter Bericht" className="p-4 border border-amber-400 bg-amber-50 space-y-3 print:hidden">
+        <p>Speichern ist nicht bestätigt. Seite offen halten oder Bericht als TXT sichern. Verlauf neu laden, dann ohne neue Analyse speichern.</p>
+        <button type="button" className="min-h-[44px] border rounded px-4" onClick={()=>handleSelectReport(pendingReport)}>Offenen Bericht anzeigen</button>
+        <button type="button" className="min-h-[44px] border rounded px-4" onClick={reloadVisibleHistory} disabled={analysisPending}>Verlauf prüfen</button>
+        <button type="button" className="min-h-[44px] border rounded px-4" onClick={retryReportSave} disabled={!historyReady||analysisPending}>Offenen Bericht speichern</button>
+        <button type="button" className="min-h-[44px] border rounded px-4" onClick={discardReport} disabled={analysisPending}>Ungespeicherte Ansicht verwerfen</button>
+      </section>}
       {activeScreen === "landing" && (
         <LandingPage 
           onStartDemo={() => {
+            if(!ownsProfileTransition()||screenRef.current!=='landing')return;
             if (user) {
               setActiveScreen("dashboard");
             } else {
               setActiveScreen("login");
             }
           }} 
-          onGoToPricing={() => setActiveScreen("pricing")} 
+          onGoToPricing={() => {if(ownsProfileTransition()&&screenRef.current==='landing')setActiveScreen("pricing");}} 
         />
       )}
 
       {activeScreen === "login" && (
         <AuthScreen 
           onAuthSuccess={handleAuthSuccess} 
-          onBack={() => setActiveScreen("landing")} 
+          onBack={() => {if(ownsProfileTransition()&&screenRef.current===activeScreen&&user===null)setActiveScreen("landing");}} 
         />
       )}
 
@@ -303,32 +250,40 @@ export default function App() {
       {(activeScreen === "dashboard" || activeScreen === "report") && !user && (
         <AuthScreen 
           onAuthSuccess={handleAuthSuccess} 
-          onBack={() => setActiveScreen("landing")} 
+          onBack={() => {if(ownsProfileTransition()&&screenRef.current===activeScreen&&user===null)setActiveScreen("landing");}} 
         />
       )}
 
       {activeScreen === "dashboard" && user && (
-        <Dashboard 
+        <Dashboard clipboardGate={reportClipboardGate.current}
           user={user}
+          returnReportId={returnReportId}
+          initialDocumentDraft={documentDraft.current}
+          onDocumentDraftChange={updateDocumentDraft}
+          analysisPending={analysisPending}
           onLogout={handleLogout}
           onSelectReport={handleSelectReport}
           onAnalyzeStart={handleAnalyzeStart}
+          onCancelAnalysis={()=>currentSession()&&screenRef.current==='dashboard'&&cancelDisplayedAnalysis()}
           history={history}
+          historyReadable={confirmedHistory.current !== null}
+          onReloadHistory={reloadVisibleHistory}
           onClearHistory={handleClearHistory}
           onDeleteHistoryItem={handleDeleteHistoryItem}
         />
       )}
 
       {activeScreen === "report" && activeReport && user && (
-        <AnalysisReport 
-          report={activeReport} 
-          onBack={() => setActiveScreen("dashboard")} 
-        />
+        <React.Fragment key={activeReport.id}><AnalysisReport 
+          report={activeReport} clipboardGate={reportClipboardGate.current} 
+          onBack={() => {if(currentSession()&&renderedView===viewRevision.current&&screenRef.current==='report'&&activeReportRef.current===activeReport)setActiveScreen("dashboard");}}
+        /></React.Fragment>
       )}
 
       {activeScreen === "pricing" && (
         <PricingPage 
           onBack={() => {
+            if(!ownsProfileTransition()||screenRef.current!=='pricing')return;
             if (user) {
               setActiveScreen("dashboard");
             } else {

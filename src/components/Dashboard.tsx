@@ -1,4 +1,8 @@
-import React, { useState, useRef } from "react";
+import {createDocumentReader,documentText,MAX_TEXT_CHARS} from '../lib/documentIntake';
+import {createReportToolAttempts} from '../lib/reportToolAttempt';
+import {createReportCopies,createReportClipboardGate} from '../lib/reportActions';
+import {ReportHistoryList,restoreReportFocus} from './ReportHistoryList';
+import React, { useState, useRef, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   FileSearch, 
@@ -23,44 +27,134 @@ import {
   Send,
   Volume2
 } from "lucide-react";
+import {AnalysisCancelled} from "../lib/analysisLifecycle";
+import { requestAi, clauseResult, priceResult, chatResult } from "../lib/aiRequest";
 import { AnalysisResult, User, DUMMY_TEMPLATES, ClauseOptimizerResult, PriceBenchmarkResult } from "../types";
+
+type AnalysisFeedback =
+  | {kind: 'ready'; report: AnalysisResult}
+  | {kind: 'stopped' | 'failed'; message: string};
+
+export type DocumentDraft = {
+  customText: string;
+  documentName: string;
+  fileData: {base64: string; mimeType: string} | null;
+  showPasteArea: boolean;
+};
 
 interface DashboardProps {
   user: User;
+  clipboardGate?:ReturnType<typeof createReportClipboardGate>;
+  analysisPending: boolean;
   onLogout: () => void;
-  onSelectReport: (report: AnalysisResult) => void;
+  onSelectReport: (report: AnalysisResult, origin?:'history'|'analysis') => void;
+  returnReportId?:string|null;
+  initialDocumentDraft?: DocumentDraft | null;
+  onDocumentDraftChange?: (draft: DocumentDraft | null) => void;
   onAnalyzeStart: (payload: any) => Promise<AnalysisResult>;
+  onCancelAnalysis?: () => boolean | void;
   history: AnalysisResult[];
+  historyReadable?: boolean;
   onClearHistory: () => void;
-  onDeleteHistoryItem: (id: string) => void;
+  onReloadHistory?: () => void;
+  onDeleteHistoryItem: (id: string) => boolean | void;
 }
 
 export default function Dashboard({ 
-  user, 
+  user, analysisPending, clipboardGate,
   onLogout, 
   onSelectReport, 
-  onAnalyzeStart, 
-  history, 
-  onClearHistory,
-  onDeleteHistoryItem
+  onAnalyzeStart, onCancelAnalysis=()=>false,
+  history, historyReadable = true,
+  onClearHistory, onReloadHistory,
+  onDeleteHistoryItem, returnReportId=null, initialDocumentDraft, onDocumentDraftChange
 }: DashboardProps) {
   
-  const [activeTab, setActiveTab] = useState<"check" | "voice" | "clause" | "pricing" | "history">("check");
-  const [customText, setCustomText] = useState("");
-  const [documentName, setDocumentName] = useState("");
+  const [activeTab, commitActiveTab] = useState<"check" | "voice" | "clause" | "pricing" | "history">(returnReportId?'history':'check');
+  const activeTabRef = useRef(activeTab);
+  const historyRoot=useRef<HTMLDivElement|null>(null);
+  useEffect(()=>{restoreReportFocus(historyRoot.current,returnReportId);},[]);
+  const removalFocus=useRef<{targetId:string;formerControl:Element}|null>(null);
+  useEffect(()=>{
+    const intent=removalFocus.current;
+    removalFocus.current=null;
+    const root=historyRoot.current;
+    if(!root||!intent||activeTab!=='history')return;
+    const {activeElement,body}=root.ownerDocument;
+    if(activeElement===body||activeElement===intent.formerControl)restoreReportFocus(root,intent.targetId);
+  },[history,activeTab]);
+
+  function deleteHistoryReport(id:string){
+    const index=history.findIndex(report=>report.id===id);
+    if(index<0)return;
+    const root=historyRoot.current;
+    const focused=root?.ownerDocument.activeElement;
+    const focusedReport=focused?.closest('li')?.querySelector<HTMLButtonElement>('button[data-report-id]');
+    const restoreFocus=focused&&root?.contains(focused)&&focusedReport?.dataset.reportId===id;
+    if(!onDeleteHistoryItem(id)||!restoreFocus||!focused)return;
+    const targetId=history[index+1]?.id??history[index-1]?.id??id;
+    removalFocus.current={targetId,formerControl:focused};
+  }
+  const [customText, setCustomText] = useState(initialDocumentDraft?.customText ?? "");
+  const [fileData, setFileData] = useState<DocumentDraft["fileData"]>(initialDocumentDraft?.fileData ?? null);
+  const [pendingFileName, setPendingFileName] = useState<string | null>(null);
+  const fileReading = pendingFileName !== null;
+  const [documentName, setDocumentName] = useState(initialDocumentDraft?.documentName ?? "");
   const [loading, setLoading] = useState(false);
+  const [analysisFeedback, commitAnalysisFeedback] = useState<AnalysisFeedback | null>(null);
+  const liveAnalysisFeedback = useRef<AnalysisFeedback | null>(null);
+  const setAnalysisFeedback = (feedback: AnalysisFeedback | null) => {
+    liveAnalysisFeedback.current = feedback;
+    commitAnalysisFeedback(feedback);
+  };
+  const openFinishedAnalysis = () => {
+    if (!analysisView.current || analysisFeedback?.kind !== 'ready' ||
+        liveAnalysisFeedback.current !== analysisFeedback || analysisAttempt.current !== null) return;
+    setAnalysisFeedback(null);
+    onSelectReport(analysisFeedback.report, 'analysis');
+  };
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [showPasteArea, setShowPasteArea] = useState(false);
+  const [showPasteArea, setShowPasteArea] = useState(initialDocumentDraft?.showPasteArea ?? false);
+  const analysisView=useRef(true),analysisAttempt=useRef<symbol|null>(null);
+  const toolView = useRef<object | null>(null);
+  const renderedToolView = {};
+  toolView.current = renderedToolView;
+  const ownsToolView = () => analysisView.current && toolView.current === renderedToolView;
+  const editToolInput = (setValue: (value: string) => void, current: string, next: string) => {
+    if (next === current) return;
+    toolView.current = null;
+    setValue(next);
+  };
+  const analysisInFlight = loading || analysisPending;
+  const documentView=useRef<object|null>(null),documentRevision=useRef(0);
+  const renderedDocument={},reviewedRevision=documentRevision.current;
+  const renderedAttempt=analysisAttempt.current;
+  documentView.current=renderedDocument;
+  const ownsDocumentView=()=>analysisView.current&&activeTab==='check'&&documentView.current===renderedDocument;
+  const canEditDocument=()=>ownsDocumentView()&&analysisAttempt.current===null&&!analysisPending;
+  const ownsReviewedInput=()=>canEditDocument()&&documentRevision.current===reviewedRevision;
+  const setActiveTab=(next:typeof activeTab)=>{
+    const previous = activeTabRef.current;
+    if (next === previous) return;
+    activeTabRef.current = next;
+    documentRevision.current++;
+    documentView.current=null;
+    toolView.current = null;
+    tools.current.cancelAll();
+    if (previous === "check") cancelFileRead();
+    commitActiveTab(next);
+  };
+  useEffect(()=>{analysisView.current=true;return()=>{analysisView.current=false;analysisAttempt.current=null;};},[]);
   
   // Voice interactive state
   const [isVoiceActive, setIsVoiceActive] = useState(false);
   const [voiceQuery, setVoiceQuery] = useState("");
-  const [voiceAnswers, setVoiceAnswers] = useState<Array<{ q: string; a: string }>>([
-    {
-      q: "Was tun bei Pönal-Klauseln ohne Verschuldensausschluss?",
-      a: "Nach ÖNORM B 2110 sollten Sie schriftlich nachfordern, dass Pönale nur bei schuldhaftem Verzug greift. Witterungsbedingte Verzögerungen (z.B. Frost, Starkregen) müssen fristgerecht als Stehzeiten angemeldet werden."
-    }
-  ]);
+  const [voiceAnswers, setVoiceAnswers] = useState<Array<{ q: string; a: string }>>([]);
+  const [voiceLoading, setVoiceLoading] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const [clauseError, setClauseError] = useState<string | null>(null);
+  const [priceError, setPriceError] = useState<string | null>(null);
+
 
   // AI Clause Optimizer state
   const [clauseInputText, setClauseInputText] = useState("");
@@ -76,156 +170,176 @@ export default function Dashboard({
   const [isPricingLoading, setIsPricingLoading] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const intake=useRef(createDocumentReader(()=>new FileReader()));
+  useEffect(()=>()=>intake.current.cancel(),[]);
+  const cancelFileRead = () => {
+    intake.current.cancel();
+    setPendingFileName(null);
+  };
+  const clearDocument = () => {
+    documentRevision.current++;
+    cancelFileRead();
+    setFileData(null);
+    setDocumentName("");
+    setCustomText("");
+    setErrorMsg(null);
+  };
 
+  const documentOwner = useRef(user);
+  useEffect(() => {
+    if (documentOwner.current === user) {
+      onDocumentDraftChange?.({customText, documentName, fileData, showPasteArea});
+    }
+  }, [user, customText, documentName, fileData, showPasteArea, onDocumentDraftChange]);
+  useEffect(() => {
+    if (documentOwner.current === user) return;
+    documentOwner.current = user;
+    onDocumentDraftChange?.(null);
+    clearDocument();
+    setShowPasteArea(false);
+  }, [user, onDocumentDraftChange]);
+  const tools=useRef(createReportToolAttempts());
+  const clauseContext=JSON.stringify([user,clauseInputText,targetNorm]),priceContext=JSON.stringify([user,pricingPosInput,pricingDistrict]),chatContext=JSON.stringify([user,customText,pricingDistrict]);
+  const clauseOutputScope=useRef<string|null>(null),priceOutputScope=useRef<string|null>(null),chatOutputScope=useRef<string|null>(null);
+  const visibleVoiceAnswers=chatOutputScope.current===chatContext?voiceAnswers:[];
+  const scopes={clause:JSON.stringify([user,clauseInputText,targetNorm,activeTab]),price:JSON.stringify([user,pricingPosInput,pricingDistrict,activeTab]),chat:JSON.stringify([user,customText,pricingDistrict,activeTab])};
+  const scopesRef=useRef(scopes);scopesRef.current=scopes;
+  const [copyError,setCopyError]=useState<string|null>(null),[copyPending,setCopyPending]=useState(false);
+  const copies=useRef(createReportCopies(text=>navigator.clipboard.writeText(text),id=>setCopiedClause(id!==null),setCopyError,cb=>setTimeout(cb,2000),clipboardGate,setCopyPending));
+  const clearCopy=()=>{copies.current.invalidate();setCopiedClause(false);setCopyPending(false);setCopyError(null);};
+  useEffect(()=>()=>{tools.current.cancelAll();copies.current.invalidate();},[]);
+  useEffect(()=>{tools.current.cancelAll();setIsClauseLoading(false);setIsPricingLoading(false);setVoiceLoading(false);clearCopy();},[activeTab]);
+  useEffect(()=>{tools.current.cancel('clause');setIsClauseLoading(false);setClauseOptimizedResult(null);setClauseError(null);clearCopy();},[clauseInputText,targetNorm,user]);
+  useEffect(()=>{tools.current.cancel('price');setIsPricingLoading(false);setPriceBenchmarkResult(null);setPriceError(null);},[pricingPosInput,pricingDistrict,user]);
+  useEffect(()=>{tools.current.cancel('chat');setVoiceLoading(false);setVoiceAnswers([]);setVoiceError(null);},[customText,pricingDistrict,user]);
+  const displayedToolSignals = {
+    clause: tools.current.signal('clause'),
+    price: tools.current.signal('price'),
+    chat: tools.current.signal('chat')
+  };
+  const cancelTool=(key:'clause'|'price'|'chat')=>{
+    const signal = displayedToolSignals[key];
+    if (!ownsToolView() || !signal || !tools.current.cancel(key, signal)) return;
+    toolView.current = null;
+    const message='Anfrage beendet. Eingabe und bisheriges Ergebnis bleiben erhalten. Bereits gestartete Verarbeitung kann nicht zurückgerufen werden.';
+    if(key==='clause'){setIsClauseLoading(false);setClauseError(message);}else if(key==='price'){setIsPricingLoading(false);setPriceError(message);}else{setVoiceLoading(false);setVoiceError(message);}
+  };
+  const beginDisplayedTool = (key: 'clause' | 'price' | 'chat') => {
+    if (!ownsToolView()) return null;
+    const attempt = tools.current.begin(key);
+    if (attempt) toolView.current = null;
+    return attempt;
+  };
   const handleOptimizeClause = async () => {
-    if (!clauseInputText.trim()) return;
-    setIsClauseLoading(true);
-    setClauseOptimizedResult(null);
-
-    try {
-      const res = await fetch("/api/ai/optimize-clause", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          clauseText: clauseInputText,
-          targetNorm,
-          companyType: user.companyType || "Baumeister"
-        })
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        setClauseOptimizedResult(data);
-      } else {
-        throw new Error("Fehler bei der Klausel-Optimierung.");
-      }
-    } catch {
-      setClauseOptimizedResult({
-        originalText: clauseInputText,
-        optimizedClause: `[ÖNORM B 2110 Schutzformel]\n${clauseInputText}\n\nRechtliche Klarstellung: Der Auftragnehmer ist für unverschuldete Verzugszeiten (ÖNORM B 2110 § 6.5) von sämtlichen Pönalforderungen freigestellt. Indexanpassungen erfolgen transparent nach dem Baukostenindex der Statistik Austria.`,
-        austrianNormReference: targetNorm + " & ÖNORM B 2061",
-        keyImprovements: [
-          "Freistellung von Witterungs-Pönalen",
-          "Wertsicherung nach Statistik Austria BKI",
-          "Haftungsbegrenzung auf die Auftragssumme"
-        ],
-        financialProtectionScore: "Sehr Hoch"
-      });
-    } finally {
-      setIsClauseLoading(false);
-    }
+    if(!clauseInputText.trim())return;const attempt=beginDisplayedTool('clause');if(!attempt)return;const source=scopes.clause;const current=()=>attempt.current()&&scopesRef.current.clause===source;
+    setIsClauseLoading(true);setClauseError(null);
+    try{const result=await requestAi('/api/ai/optimize-clause',{clauseText:clauseInputText,targetNorm,companyType:user.companyType},clauseResult,fetch,attempt.signal);if(current()){clearCopy();clauseOutputScope.current=clauseContext;setClauseOptimizedResult(result);}}
+    catch(error){if(current())setClauseError((error as Error).message);}
+    finally{if(attempt.finish()&&scopesRef.current.clause===source)setIsClauseLoading(false);}
   };
-
   const handleBenchmarkPricing = async () => {
-    if (!pricingPosInput.trim()) return;
-    setIsPricingLoading(true);
-    setPriceBenchmarkResult(null);
-
-    try {
-      const res = await fetch("/api/ai/benchmark-pricing", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          positionName: pricingPosInput,
-          viennaDistrict: pricingDistrict,
-          companyType: user.companyType || "Baumeister"
-        })
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        setPriceBenchmarkResult(data);
-      } else {
-        throw new Error("Fehler beim Benchmark Pricing.");
-      }
-    } catch {
-      setPriceBenchmarkResult({
-        positionName: pricingPosInput,
-        recommendedUnitPrice: 48.50,
-        unit: "m2",
-        priceRange: "€ 42,00 - € 58,00 / m2",
-        costBreakdown: { laborPercent: 45, materialPercent: 30, machineryPercent: 15, deponieMunicipalPercent: 10 },
-        austrianNormNotes: `Basiert auf Wiener Richtpreisen 2026 für ${pricingDistrict} gem. ÖNORM B 2061.`,
-        estimatorAdvice: "Rechnen Sie immer 8-12% Zusatzaufwand für Logistik in verkehrsberuhigten Wiener Zonen ein."
-      });
-    } finally {
-      setIsPricingLoading(false);
-    }
+    if(!pricingPosInput.trim())return;const attempt=beginDisplayedTool('price');if(!attempt)return;const source=scopes.price;const current=()=>attempt.current()&&scopesRef.current.price===source;
+    setIsPricingLoading(true);setPriceError(null);
+    try{const result=await requestAi('/api/ai/benchmark-pricing',{positionName:pricingPosInput,viennaDistrict:pricingDistrict,companyType:user.companyType},priceResult,fetch,attempt.signal);if(current()){priceOutputScope.current=priceContext;setPriceBenchmarkResult(result);}}
+    catch(error){if(current())setPriceError((error as Error).message);}
+    finally{if(attempt.finish()&&scopesRef.current.price===source)setIsPricingLoading(false);}
   };
-
-  const copyClauseText = (text: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedClause(true);
-    setTimeout(() => setCopiedClause(false), 2000);
-  };
+  const copyClauseText=(text:string)=>{void copies.current.copy(text,'clause');};
 
   const handleSelectTemplate = (templateId: string) => {
+    if (!ownsReviewedInput()) return;
     const tmpl = DUMMY_TEMPLATES.find(t => t.id === templateId);
     if (tmpl) {
+      documentRevision.current++;
+      cancelFileRead();
+      setFileData(null);
       setDocumentName(tmpl.fileName);
       setCustomText(tmpl.rawText);
       setShowPasteArea(true);
+      setErrorMsg(null);
     }
   };
 
-  const handleAskVoice = (queryText: string) => {
-    if (!queryText.trim()) return;
-    const q = queryText.trim();
-    let a = "Gemäß ÖNORM B 2110 und ÖNORM B 2061 sollten alle nicht explizit aufgeführten Nebenleistungen (z.B. Baustellensicherung, Entsorgung) vor Auftragsunterzeichnung schriftlich als Regieleistung nachgewiesen werden.";
-    
-    if (q.toLowerCase().includes("aushub") || q.toLowerCase().includes("erde")) {
-      a = "In Wien liegt der marktübliche Richtpreis für Aushub Klasse 3 (Lockerboden) bei ca. € 18,50–22,00/m³. Deponiegebühren für unbelastetes Material der MA 48 liegen bei mind. € 29,-/Tonne. Niedrigere Angebote führen meist zu Unterdeckung.";
-    } else if (q.toLowerCase().includes("pönal") || q.toLowerCase().includes("verzug")) {
-      a = "Eine Pönal-Höhe über 0,5% der Auftragssumme pro Woche bzw. mehr als 5% Obergrenze gilt als unüblich hoch. Achten Sie darauf, dass Schlechtwettertage gänzlich pönalfrei bleiben.";
-    }
-
-    setVoiceAnswers(prev => [...prev, { q, a }]);
-    setVoiceQuery("");
+  const handleAskVoice = async (queryText:string) => {
+    if(!queryText.trim())return;const attempt=beginDisplayedTool('chat');if(!attempt)return;const source=scopes.chat;const current=()=>attempt.current()&&scopesRef.current.chat===source;
+    const q=queryText.trim();setVoiceLoading(true);setVoiceError(null);
+    try{const data=await requestAi('/api/voice-chat',{history:[{role:'user',text:q}],customText,companyType:user.companyType,viennaDistrict:pricingDistrict},chatResult,fetch,attempt.signal);if(current()){chatOutputScope.current=chatContext;setVoiceAnswers(prev=>[...prev,{q,a:data.replyText}]);setVoiceQuery(prev=>prev.trim()===q?'':prev);}}
+    catch(error){if(current())setVoiceError((error as Error).message);}
+    finally{if(attempt.finish()&&scopesRef.current.chat===source)setVoiceLoading(false);}
   };
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setDocumentName(file.name);
-    const isBinary = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf") || file.type.startsWith("image/");
-
-    const reader = new FileReader();
-    if (isBinary) {
-      reader.onload = () => {
-        setCustomText(`[Dokument hochgeladen]\nName: ${file.name}\nBitte klicke auf "Risiken jetzt finden" um fortzufahren.`);
-      };
-      reader.readAsDataURL(file);
-    } else {
-      reader.onload = (ev) => {
-        setCustomText(ev.target?.result as string || "");
-      };
-      reader.readAsText(file);
-    }
+  const handleFileUpload=(e:React.ChangeEvent<HTMLInputElement>)=>{
+    const file=e.target.files?.[0];e.currentTarget.value='';
+    if (!file || !ownsReviewedInput()) return;
+    intake.current.read(file,state=>{
+      documentRevision.current++;
+      if (state.kind === "reading") {
+        setPendingFileName(state.name);
+        setErrorMsg(null);
+        return;
+      }
+      setPendingFileName(null);
+      if (state.kind === "ready") {
+        setDocumentName(state.value.documentName);
+        setCustomText(state.value.text);
+        setFileData(state.value.fileData);
+        setErrorMsg(null);
+      } else {
+        setErrorMsg(state.message);
+      }
+    });
   };
 
   const handleStartCheck = async () => {
+    if(!ownsReviewedInput()||loading)return;
     setErrorMsg(null);
-    if (!customText.trim()) {
+    if (fileReading) { setErrorMsg("Datei wird noch gelesen."); return; }
+    if (!customText.trim() && !fileData) {
       setErrorMsg("Bitte füge einen Text ein oder lade ein Dokument hoch.");
       return;
     }
 
+    if(!fileData){try{documentText(customText);}catch(error){setErrorMsg((error as Error).message);return;}}
+    documentRevision.current++;
+    const attempt=Symbol('analysis');analysisAttempt.current=attempt;
+    setAnalysisFeedback(null);
+    const current=()=>analysisView.current&&analysisAttempt.current===attempt;
     setLoading(true);
     try {
       const report = await onAnalyzeStart({
-        documentText: customText,
+        documentText: fileData ? "" : customText,
+        fileData,
         documentType: "Ausschreibung",
         documentName: documentName || "Eingefügter Text",
         companyType: user.companyType || "Baumeister",
         viennaDistrict: "Ganz Wien & Umgebung"
       });
-      setLoading(false);
-      onSelectReport(report);
+      if(!current())return;
+      analysisAttempt.current=null;setLoading(false);
+      if (activeTabRef.current === 'check') onSelectReport(report, 'analysis');
+      else setAnalysisFeedback({kind: 'ready', report});
     } catch (err: any) {
+      if(!current())return;
+      analysisAttempt.current=null;
       setLoading(false);
-      setErrorMsg("Es gab ein Problem bei der Prüfung. Bitte überprüfe deine Internetverbindung und versuche es noch einmal.");
+      if(err instanceof AnalysisCancelled)return;
+      setAnalysisFeedback({
+        kind: 'failed',
+        message: err instanceof Error ? err.message : "Die Analyse ist derzeit nicht verfügbar. Deine Eingabe bleibt erhalten.",
+      });
     }
+  };
+
+  const stopAnalysis=()=>{
+    if (!analysisView.current || activeTabRef.current !== activeTab ||
+        analysisAttempt.current !== renderedAttempt || (!renderedAttempt && !analysisPending) ||
+        onCancelAnalysis() !== true) return;
+    analysisAttempt.current=null;
+    setLoading(false);
+    setAnalysisFeedback({
+      kind: 'stopped',
+      message: 'Warten beendet. Dein Dokument bleibt erhalten. Bereits gestartete Verarbeitung kann weiterlaufen. Du kannst bewusst erneut versuchen.',
+    });
   };
 
   return (
@@ -355,13 +469,34 @@ export default function Dashboard({
             <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold">R</div>
             <span className="font-semibold text-zinc-900">RiskBau</span>
           </div>
-          <button onClick={onLogout} className="text-zinc-400 hover:text-zinc-900">
+          <button aria-label="Abmelden" onClick={onLogout} className="text-zinc-400 hover:text-zinc-900">
             <LogOut className="w-5 h-5" />
           </button>
         </header>
 
         <div className="flex-1 max-w-3xl w-full mx-auto p-6 md:p-12">
-          
+          {activeTab !== 'check' && analysisInFlight && (
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-2 rounded-xl border p-4">
+              <p role="status">Die Analyse läuft weiter. Du kannst hier bleiben.</p>
+              <button type="button" className="min-h-[44px] px-3 underline" onClick={stopAnalysis}>
+                Warten auf Analyse beenden
+              </button>
+            </div>
+          )}
+          {analysisFeedback && (
+            <div className="mb-6 rounded-xl border p-4">
+              {analysisFeedback.kind === 'ready' ? (
+                <>
+                  <p role="status">Analyse abgeschlossen. Du kannst den Bericht jetzt öffnen.</p>
+                  <button type="button" className="min-h-[44px] px-3 underline" onClick={openFinishedAnalysis}>
+                    Analysebericht öffnen
+                  </button>
+                </>
+              ) : (
+                <p role={analysisFeedback.kind === 'failed' ? 'alert' : 'status'}>{analysisFeedback.message}</p>
+              )}
+            </div>
+          )}
           <AnimatePresence mode="wait">
             {activeTab === "check" && (
               <motion.div 
@@ -381,18 +516,20 @@ export default function Dashboard({
                   {/* File Upload Dropzone */}
                   {!documentName && !showPasteArea && (
                     <div 
-                      onClick={() => fileInputRef.current?.click()}
+                      role="button" tabIndex={analysisInFlight ? -1 : 0} aria-disabled={analysisInFlight} aria-label="Dokument auswählen"
+                      onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(canEditDocument())fileInputRef.current?.click();}}}
+                      onClick={() => { if (ownsReviewedInput()) fileInputRef.current?.click(); }}
                       className="border-2 border-dashed border-zinc-300 hover:border-blue-500 bg-zinc-50 hover:bg-blue-50/50 rounded-2xl p-10 flex flex-col items-center justify-center text-center cursor-pointer transition-colors group"
                     >
                       <div className="w-16 h-16 bg-white shadow-sm rounded-full flex items-center justify-center mb-4 group-hover:scale-105 transition-transform">
                         <UploadCloud className="w-8 h-8 text-blue-600" />
                       </div>
                       <h3 className="text-xl font-semibold text-zinc-900 mb-2">Dokument vom Computer auswählen</h3>
-                      <p className="text-zinc-500">PDF oder Word-Datei hier ablegen oder klicken.</p>
+                      <p className="text-zinc-500">TXT (UTF-8), PDF, PNG, JPEG oder WebP wählen. Word-Dateien werden nicht unterstützt.</p>
                       
                       <div className="mt-6 flex items-center gap-2 text-sm text-zinc-500 bg-white px-4 py-2 rounded-full shadow-sm border border-zinc-100">
                         <Info className="w-4 h-4 text-blue-500" />
-                        <span>Deine Daten sind sicher und werden nach der Prüfung gelöscht.</span>
+                        <span>Datei wird zuerst lokal gelesen. Analyse ist separat. Der Demo-Verlauf ist geteilt; automatische Löschung ist nicht bestätigt.</span>
                       </div>
                     </div>
                   )}
@@ -405,12 +542,13 @@ export default function Dashboard({
                           <FileText className="w-6 h-6 text-blue-600" />
                         </div>
                         <div>
-                          <p className="text-sm font-medium text-blue-600 mb-1">Bereit zur Prüfung</p>
+                          <p className="text-sm font-medium text-blue-600 mb-1">Aktives Dokument</p>
                           <h4 className="font-semibold text-zinc-900 text-lg truncate max-w-[200px] sm:max-w-md">{documentName}</h4>
                         </div>
                       </div>
                       <button 
-                        onClick={() => { setDocumentName(""); setCustomText(""); }} 
+                        disabled={analysisInFlight}
+                        onClick={() => { if (ownsReviewedInput()) clearDocument(); }}
                         className="text-zinc-500 hover:text-red-600 hover:bg-red-50 px-4 py-2 rounded-xl transition-colors font-medium text-sm flex items-center gap-2"
                       >
                         <X className="w-4 h-4" />
@@ -419,20 +557,49 @@ export default function Dashboard({
                     </div>
                   )}
 
+                  {fileReading && (
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <p role="status" className="min-w-0 break-words text-sm">Datei wird gelesen: {pendingFileName}</p>
+                      <button
+                        type="button"
+                        className="min-h-[44px] px-3 underline"
+                        onClick={() => {
+                          if (!ownsReviewedInput()) return;
+                          documentRevision.current++;
+                          cancelFileRead();
+                        }}
+                      >
+                        Dateilesen abbrechen
+                      </button>
+                    </div>
+                  )}
+
                   <input
                     type="file"
                     ref={fileInputRef}
                     onChange={handleFileUpload}
+                    disabled={analysisInFlight}
                     className="hidden"
-                    accept=".txt,.pdf,.doc,.docx"
+                    accept=".txt,.pdf,.png,.jpg,.jpeg,.webp"
                   />
+                  {(documentName || showPasteArea) && (
+                    <button
+                      type="button"
+                      disabled={analysisInFlight}
+                      className="min-h-[44px] self-start px-3 font-medium underline"
+                      onClick={() => { if (ownsReviewedInput()) fileInputRef.current?.click(); }}
+                    >
+                      Andere Datei auswählen
+                    </button>
+                  )}
 
                   {/* Progressive Disclosure: Paste Text or Sample Selection */}
                   {!documentName && !showPasteArea && (
                     <div className="space-y-4 pt-2 border-t border-zinc-100">
                       <div className="text-center">
                         <button 
-                          onClick={() => setShowPasteArea(true)}
+                          disabled={analysisInFlight}
+                          onClick={() => { if (ownsReviewedInput()) setShowPasteArea(true); }}
                           className="text-zinc-600 hover:text-zinc-900 font-medium underline underline-offset-4 text-base"
                         >
                           Oder Text kopieren & einfügen anstatt hochzuladen
@@ -447,6 +614,7 @@ export default function Dashboard({
                           {DUMMY_TEMPLATES.map((tmpl) => (
                             <button
                               key={tmpl.id}
+                              disabled={analysisInFlight}
                               onClick={() => handleSelectTemplate(tmpl.id)}
                               className="text-left p-3 bg-white hover:bg-blue-50/80 border border-zinc-200/80 hover:border-blue-200 rounded-xl transition-all shadow-2xs group"
                             >
@@ -468,27 +636,39 @@ export default function Dashboard({
                       <div className="flex justify-between items-center">
                         <label className="font-semibold text-zinc-900">Text hier einfügen:</label>
                         <button 
-                          onClick={() => { setShowPasteArea(false); setCustomText(""); }}
+                          disabled={analysisInFlight}
+                          onClick={() => {
+                            if (!ownsReviewedInput()) return;
+                            setShowPasteArea(false);
+                            clearDocument();
+                          }}
                           className="text-zinc-500 hover:text-zinc-900 text-sm font-medium"
                         >
                           Abbrechen
                         </button>
                       </div>
                       <textarea
-                        value={customText}
-                        onChange={(e) => setCustomText(e.target.value)}
+                        value={customText} maxLength={MAX_TEXT_CHARS} aria-label="Dokumenttext"
+                        onChange={(e) => {
+                          if (!canEditDocument() || (documentRevision.current===reviewedRevision&&e.target.value===customText&&!fileReading&&!fileData)) return;
+                          documentRevision.current++;
+                          cancelFileRead();
+                          setFileData(null);
+                          setCustomText(e.target.value);
+                        }}
                         placeholder="Kopiere deinen Vertragstext hier hinein..."
                         className="w-full min-h-[200px] p-4 bg-zinc-50 border border-zinc-200 rounded-2xl resize-y focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all text-lg leading-relaxed text-zinc-800"
-                        disabled={loading}
+                        disabled={analysisInFlight}
                       />
                     </div>
                   )}
                   
                   {/* Action Button */}
                   <div className="pt-4 border-t border-zinc-100 flex flex-col items-center">
+                    {(loading||analysisPending)&&<button type="button" className="min-h-[44px] px-4 py-2 border rounded-xl mb-3" onClick={stopAnalysis}>Warten auf Analyse beenden</button>}
                     <button
                       onClick={handleStartCheck}
-                      disabled={loading || !customText.trim()}
+                      disabled={loading || analysisPending || fileReading || (!customText.trim() && !fileData)}
                       className={`w-full py-4 rounded-2xl font-bold text-lg transition-all flex items-center justify-center gap-3 ${
                         loading || !customText.trim()
                           ? "bg-zinc-100 text-zinc-400 cursor-not-allowed"
@@ -498,7 +678,7 @@ export default function Dashboard({
                       {loading ? (
                         <>
                           <div className="w-6 h-6 border-3 border-white/30 border-t-white rounded-full animate-spin" />
-                          <span>Bitte warten, wir suchen nach Risiken...</span>
+                          <span role="status">Analyse angefordert. Bitte warten…</span>
                         </>
                       ) : (
                         <>
@@ -517,7 +697,7 @@ export default function Dashboard({
                 </div>
 
                 {errorMsg && (
-                  <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="flex items-start gap-3 p-5 bg-red-50 text-red-800 rounded-2xl border border-red-100 shadow-sm">
+                  <motion.div role="alert" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} className="flex items-start gap-3 p-5 bg-red-50 text-red-800 rounded-2xl border border-red-100 shadow-sm">
                     <AlertCircle className="w-6 h-6 shrink-0 mt-0.5" />
                     <p className="text-base font-medium leading-relaxed">{errorMsg}</p>
                   </motion.div>
@@ -543,12 +723,17 @@ export default function Dashboard({
                   <h2 className="text-3xl font-bold text-zinc-900">Sprich mit RiskBau.</h2>
                   <p className="text-zinc-500 text-base leading-relaxed max-w-md mx-auto">
                     {isVoiceActive 
-                      ? "Ich höre zu. Wähle eine Beispielfrage oder stelle deine eigene Frage zu ÖNORM-Standards in Österreich." 
-                      : "Du hast keine Lust zu tippen? Aktiviere den Sprachassistenten für sofortige Antworten auf Bauvertragsfragen."}
+                      ? "Stelle deine Frage als Text. Antworten erscheinen nur nach erfolgreichem Abruf."
+                      : "Öffne den Textassistenten für Fragen zum Dokument. Mikrofoneingabe ist noch nicht verfügbar."}
                   </p>
 
                   <button 
-                    onClick={() => setIsVoiceActive(!isVoiceActive)}
+                    onClick={() => {
+                      if (!ownsToolView()) return;
+                      if (isVoiceActive) cancelTool('chat');
+                      toolView.current = null;
+                      setIsVoiceActive(!isVoiceActive);
+                    }}
                     className={`px-8 py-4 rounded-2xl font-semibold text-lg transition-all shadow-lg flex items-center justify-center gap-3 mx-auto ${
                       isVoiceActive 
                         ? "bg-red-600 hover:bg-red-700 text-white shadow-red-600/20" 
@@ -556,7 +741,7 @@ export default function Dashboard({
                     }`}
                   >
                     <Mic className="w-5 h-5" />
-                    <span>{isVoiceActive ? "Mikrofon ausschalten" : "Mikrofon jetzt aktivieren"}</span>
+                    <span>{isVoiceActive ? "Textassistent schließen" : "Textassistent öffnen"}</span>
                   </button>
                 </div>
 
@@ -564,7 +749,7 @@ export default function Dashboard({
                   <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-6 bg-white p-6 rounded-3xl border border-zinc-200 shadow-sm">
                     
                     <div>
-                      <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 block mb-3">Schnellfragen per Sprachbefehl:</span>
+                      <span className="text-xs font-semibold uppercase tracking-wider text-zinc-400 block mb-3">Beispielfragen als Text:</span>
                       <div className="flex flex-wrap gap-2">
                         {[
                           "Was kostet Erdaushub in Wien?",
@@ -586,22 +771,24 @@ export default function Dashboard({
                       <input
                         type="text"
                         value={voiceQuery}
-                        onChange={(e) => setVoiceQuery(e.target.value)}
+                        onChange={e => editToolInput(setVoiceQuery, voiceQuery, e.target.value)}
                         onKeyDown={(e) => e.key === "Enter" && handleAskVoice(voiceQuery)}
                         placeholder="Frage eintippen oder einsprechen..."
                         className="flex-1 px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-xl text-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 text-sm"
                       />
                       <button
+                        disabled={voiceLoading || !voiceQuery.trim()}
                         onClick={() => handleAskVoice(voiceQuery)}
                         className="px-5 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-medium text-sm transition-colors flex items-center gap-1.5"
                       >
                         <Send className="w-4 h-4" />
-                        <span>Senden</span>
+                        <span>{voiceLoading ? "Bitte warten..." : "Senden"}</span>
                       </button>
                     </div>
 
+                    {voiceError && <p role="alert">{voiceError}</p>}
                     <div className="space-y-4 pt-4 border-t border-zinc-100 max-h-[300px] overflow-y-auto">
-                      {voiceAnswers.map((item, i) => (
+                      {visibleVoiceAnswers.map((item, i) => (
                         <div key={i} className="space-y-2 bg-zinc-50 p-4 rounded-2xl border border-zinc-100 text-sm">
                           <p className="font-semibold text-zinc-900 flex items-center gap-2">
                             <Volume2 className="w-4 h-4 text-blue-600 shrink-0" />
@@ -617,6 +804,10 @@ export default function Dashboard({
               </motion.div>
             )}
 
+            {(isClauseLoading||isPricingLoading||voiceLoading)&&<div className="p-4 border rounded-xl"><p role="status">Anfrage läuft. Bisherige Ergebnisse bleiben erhalten.</p>{isClauseLoading&&<button type="button" className="min-h-[44px] px-4" onClick={()=>cancelTool('clause')}>Klauselanfrage abbrechen</button>}{isPricingLoading&&<button type="button" className="min-h-[44px] px-4" onClick={()=>cancelTool('price')}>Preisanfrage abbrechen</button>}{voiceLoading&&<button type="button" className="min-h-[44px] px-4" onClick={()=>cancelTool('chat')}>Chat-Anfrage abbrechen</button>}</div>}
+            {activeTab==='clause'&&copyError&&<p role="alert">{copyError}</p>}
+            {activeTab==='clause'&&copyPending&&<p role="status">Text wird kopiert…</p>}
+            {activeTab === "clause" && clauseError && <p role="alert">{clauseError}</p>}
             {activeTab === "clause" && (
               <motion.div
                 key="clause"
@@ -644,7 +835,7 @@ export default function Dashboard({
                     </label>
                     <textarea
                       value={clauseInputText}
-                      onChange={(e) => setClauseInputText(e.target.value)}
+                      onChange={e => editToolInput(setClauseInputText, clauseInputText, e.target.value)}
                       placeholder="z.B. 'Der Auftragnehmer haftet für jegliche Verzögerung der Bauarbeiten mit einer Konventionalstrafe von EUR 2.500,- pro Tag ohne Abzug witterungsbedingter Tage.'"
                       className="w-full min-h-[140px] p-4 bg-zinc-50 border border-zinc-200 rounded-2xl resize-y focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600 transition-all text-sm leading-relaxed text-zinc-900"
                     />
@@ -659,7 +850,7 @@ export default function Dashboard({
                       ].map((sample, idx) => (
                         <button
                           key={idx}
-                          onClick={() => setClauseInputText(
+                          onClick={() => editToolInput(setClauseInputText, clauseInputText,
                             sample === "Unbeschränkte Pönale bei Schlechtwetter" 
                               ? "Der Auftragnehmer haftet für jegliche Verzögerung der Bauarbeiten mit einer Konventionalstrafe von EUR 2.500,- pro Tag ohne Abzug witterungsbedingter Tage." 
                               : sample === "Entsorgung bauseits ohne Vergütung" 
@@ -679,7 +870,7 @@ export default function Dashboard({
                       <label className="text-xs font-semibold text-zinc-600">Ziel-ÖNORM:</label>
                       <select
                         value={targetNorm}
-                        onChange={(e) => setTargetNorm(e.target.value)}
+                        onChange={e => editToolInput(setTargetNorm, targetNorm, e.target.value)}
                         className="px-3 py-2 bg-zinc-50 border border-zinc-200 rounded-xl text-xs font-medium text-zinc-800 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                       >
                         <option value="ÖNORM B 2110">ÖNORM B 2110 (Werkverträge)</option>
@@ -713,7 +904,7 @@ export default function Dashboard({
                   </div>
 
                   {/* Result Card */}
-                  {clauseOptimizedResult && (
+                  {clauseOptimizedResult && clauseOutputScope.current===clauseContext && (
                     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="p-6 bg-blue-50/50 rounded-2xl border border-blue-100 space-y-5">
                       <div className="flex items-center justify-between">
                         <span className="text-xs font-bold uppercase tracking-wider text-blue-700 flex items-center gap-1.5">
@@ -727,6 +918,7 @@ export default function Dashboard({
 
                       <div className="bg-white p-4 rounded-xl border border-blue-200 space-y-2 relative group">
                         <button
+                          disabled={copyPending} aria-label="Optimierte Klausel kopieren"
                           onClick={() => copyClauseText(clauseOptimizedResult.optimizedClause)}
                           className="absolute top-3 right-3 p-2 bg-zinc-100 hover:bg-zinc-200 text-zinc-700 rounded-lg text-xs font-medium transition-colors flex items-center gap-1"
                         >
@@ -761,6 +953,7 @@ export default function Dashboard({
               </motion.div>
             )}
 
+            {activeTab === "pricing" && priceError && <p role="alert">{priceError}</p>}
             {activeTab === "pricing" && (
               <motion.div
                 key="pricing"
@@ -787,7 +980,7 @@ export default function Dashboard({
                       <input
                         type="text"
                         value={pricingPosInput}
-                        onChange={(e) => setPricingPosInput(e.target.value)}
+                        onChange={e => editToolInput(setPricingPosInput, pricingPosInput, e.target.value)}
                         placeholder="z.B. Erdaushub Klasse 3, Trockenbauwand W112, Fassadengerüst..."
                         className="w-full px-4 py-3 bg-zinc-50 border border-zinc-200 rounded-2xl text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
                       />
@@ -797,7 +990,7 @@ export default function Dashboard({
                       <label className="text-sm font-semibold text-zinc-900">Wiener Bezirk / Zone:</label>
                       <select
                         value={pricingDistrict}
-                        onChange={(e) => setPricingDistrict(e.target.value)}
+                        onChange={e => editToolInput(setPricingDistrict, pricingDistrict, e.target.value)}
                         className="w-full px-3 py-3 bg-zinc-50 border border-zinc-200 rounded-2xl text-sm font-medium text-zinc-800 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
                       >
                         <option value="1100 Favoriten">1100 Favoriten</option>
@@ -821,7 +1014,7 @@ export default function Dashboard({
                     ].map((item, idx) => (
                       <button
                         key={idx}
-                        onClick={() => { setPricingPosInput(item); }}
+                        onClick={() => editToolInput(setPricingPosInput, pricingPosInput, item)}
                         className="text-xs font-medium bg-zinc-100 hover:bg-emerald-50 hover:text-emerald-700 text-zinc-700 px-3 py-1.5 rounded-xl border border-zinc-200/60 transition-colors"
                       >
                         {item}
@@ -852,7 +1045,7 @@ export default function Dashboard({
                   </button>
 
                   {/* Pricing Benchmark Result */}
-                  {priceBenchmarkResult && (
+                  {priceBenchmarkResult && priceOutputScope.current===priceContext && (
                     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="p-6 bg-emerald-50/50 rounded-3xl border border-emerald-100 space-y-6">
                       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-emerald-200/60">
                         <div>
@@ -902,7 +1095,7 @@ export default function Dashboard({
 
             {activeTab === "history" && (
               <motion.div 
-                key="history"
+                key="history" ref={historyRoot}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -10 }}
@@ -910,18 +1103,23 @@ export default function Dashboard({
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-3xl font-bold text-zinc-900 tracking-tight mb-2">Dein Verlauf</h2>
-                    <p className="text-zinc-500 text-lg">Hier findest du all deine bisherigen Prüfungen sicher gespeichert.</p>
+                    <h2 tabIndex={-1} data-history-heading className="text-3xl font-bold text-zinc-900 tracking-tight mb-2">Dein Verlauf</h2>
+                    <p className="text-zinc-500 text-lg">Lokal in diesem Browser gespeicherte Prüfungen. Fachliche Prüfung bleibt erforderlich.</p>
                   </div>
-                  {history.length > 0 && (
-                    <button onClick={onClearHistory} className="text-sm font-semibold text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 px-5 py-2.5 rounded-xl transition-colors flex items-center gap-2">
+                  {onReloadHistory&&<button type="button" disabled={analysisPending} onClick={onReloadHistory} className="min-h-[44px] px-4 py-3 border rounded-xl">Verlauf prüfen</button>}
+                  {historyReadable && history.length > 0 && (
+                    <button disabled={analysisPending} onClick={onClearHistory} className="text-sm font-semibold text-red-600 hover:text-red-700 bg-red-50 hover:bg-red-100 px-5 py-2.5 rounded-xl transition-colors flex items-center gap-2">
                       <Trash2 className="w-4 h-4" />
                       Alle Einträge löschen
                     </button>
                   )}
                 </div>
 
-                {history.length === 0 ? (
+                {!historyReadable ? (
+                  <p className="bg-amber-50 border border-amber-300 p-4 rounded-2xl">
+                    Verlauf gerade nicht verfügbar. Wähle „Verlauf prüfen“, um gespeicherte Berichte erneut zu laden.
+                  </p>
+                ) : history.length === 0 ? (
                   <div className="text-center py-24 bg-white rounded-3xl border border-zinc-200/80 shadow-sm flex flex-col items-center justify-center">
                     <div className="w-20 h-20 bg-zinc-50 rounded-full flex items-center justify-center mb-6">
                       <Clock className="w-10 h-10 text-zinc-300" />
@@ -938,48 +1136,7 @@ export default function Dashboard({
                     </button>
                   </div>
                 ) : (
-                  <div className="grid gap-4">
-                    {history.map((item) => (
-                      <div 
-                        key={item.id} 
-                        onClick={() => onSelectReport(item)}
-                        className="group bg-white p-6 rounded-2xl border border-zinc-200 shadow-sm hover:shadow-md hover:border-zinc-300 transition-all cursor-pointer flex items-center justify-between gap-4"
-                      >
-                        <div className="flex items-center gap-5 overflow-hidden">
-                          <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 ${
-                            item.overallRiskScore === "High" ? "bg-red-50 text-red-600" : 
-                            item.overallRiskScore === "Medium" ? "bg-amber-50 text-amber-600" : "bg-emerald-50 text-emerald-600"
-                          }`}>
-                            <FileText className="w-7 h-7" />
-                          </div>
-                          <div className="min-w-0">
-                            <h4 className="font-semibold text-zinc-900 text-lg truncate mb-1">{item.documentName}</h4>
-                            <div className="flex items-center gap-3">
-                              <span className={`text-sm font-bold px-2.5 py-1 rounded-lg ${
-                                item.overallRiskScore === "High" ? "bg-red-100 text-red-700" : 
-                                item.overallRiskScore === "Medium" ? "bg-amber-100 text-amber-700" : "bg-emerald-100 text-emerald-700"
-                              }`}>
-                                {item.overallRiskScore === "High" ? "Hohes Risiko" : item.overallRiskScore === "Medium" ? "Mittleres Risiko" : "Geringes Risiko"}
-                              </span>
-                              {item.createdAt && <span className="text-sm font-medium text-zinc-500 flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" />{new Date(item.createdAt).toLocaleDateString('de-AT')}</span>}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-4">
-                          <div className="hidden sm:flex items-center text-blue-600 font-medium text-sm opacity-0 group-hover:opacity-100 transition-opacity">
-                            Bericht ansehen <ArrowRight className="w-4 h-4 ml-1" />
-                          </div>
-                          <button 
-                            onClick={(e) => { e.stopPropagation(); onDeleteHistoryItem(item.id); }}
-                            className="p-3 text-zinc-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition-colors md:opacity-0 group-hover:opacity-100 shrink-0"
-                            title="Löschen"
-                          >
-                            <Trash2 className="w-5 h-5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <ReportHistoryList reports={history} pending={analysisPending} onOpen={item=>onSelectReport(item,'history')} onDelete={deleteHistoryReport}/>
                 )}
               </motion.div>
             )}
