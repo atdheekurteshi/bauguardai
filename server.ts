@@ -1,29 +1,28 @@
+import type {UsageReservation} from './server/providerUsage';
+import {providerAccess,type IdentityVerifier} from './server/providerAccess';
 import express from "express";
 import path from "path";
 import fs from "fs";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
+import { providerFailure } from "./server/providerFailure";
+import { validateAnalysisRequest } from "./server/validateAnalysisRequest";
 
 // Load environment variables
 dotenv.config();
 
-// Initialize Express
+// Production uses no implicit verifier or demo identity. Tests inject the boundary.
+export function createApp(options:{verifyIdentity?:IdentityVerifier;reserveUsage?:UsageReservation}={}){
 const app = express();
+app.use(['/api/analyze','/api/voice-chat','/api/ai'],providerAccess(()=>process.env,options.verifyIdentity,options.reserveUsage));
 const PORT = 3000;
 
 app.use(express.json({ limit: "20mb" }));
 app.use(express.urlencoded({ extended: true, limit: "20mb" }));
 
-// Initialize Gemini client (server-side only)
-// Always include the aistudio-build user agent for telemetry
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY || "",
-  httpOptions: {
-    headers: {
-      "User-Agent": "aistudio-build",
-    },
-  },
-});
+// Construct only after a configured-provider check, allowing honest unavailable responses.
+let ai: GoogleGenAI | undefined;
+const getAi = () => ai ??= new GoogleGenAI({apiKey: process.env.GEMINI_API_KEY!,httpOptions:{retryOptions:{attempts:1}}});
 
 // Prompt schema for construction document analysis
 const documentAnalysisSchema = {
@@ -181,303 +180,15 @@ const documentAnalysisSchema = {
   ],
 };
 
-// Local rule-based fallback analyzer for Vienna construction documents (ÖNORM compliance check)
-function generateFallbackAnalysis(documentText: string, documentName: string, companyType: string, viennaDistrict: string) {
-  const normText = (documentText || "").toLowerCase();
-  const nameLower = (documentName || "").toLowerCase();
-  
-  // Dynamic Keyword Detection across text and filename
-  const hasScaffold = normText.includes("gerüst") || normText.includes("rüst") || normText.includes("fassade") || nameLower.includes("geruest") || nameLower.includes("fassade");
-  const hasDisposal = normText.includes("schutt") || normText.includes("entsorg") || normText.includes("mulde") || normText.includes("depon") || nameLower.includes("entsorg") || nameLower.includes("schutt");
-  const hasPower = normText.includes("strom") || normText.includes("wasser") || normText.includes("provisor") || normText.includes("energie");
-  const hasWinter = normText.includes("winter") || normText.includes("heiz") || normText.includes("frost") || normText.includes("kälte");
-  const hasPermit = normText.includes("ma 46") || normText.includes("ma46") || normText.includes("absperr") || normText.includes("verkehr") || normText.includes("straße");
-  const hasAsbestos = normText.includes("asbest") || normText.includes("altlast") || normText.includes("chemie") || normText.includes("schadstoff") || normText.includes("gift");
-
-  // Determine Overall Risk Score
-  let overallRiskScore = "Medium";
-  let overallRiskJustification = "Regelbasierte ÖNORM-B-2110-Echtheitsprüfung aktiv (Entwicklungsmodus / Auslastungs-Fallback). Einige standardmäßige Baustellenvorhaltepositionen weisen Lücken auf.";
-  
-  if (hasAsbestos || !hasScaffold || !hasDisposal) {
-    overallRiskScore = "High";
-    overallRiskJustification = "Warnmeldung: Essenzielle Positionen nach ÖNORM B 2211 / B 2205 fehlen gänzlich oder bergen unkalkulierbare Bodenrisiken.";
-  } else if (hasScaffold && hasDisposal && hasPower) {
-    overallRiskScore = "Low";
-    overallRiskJustification = "Das Dokument weist eine solide Strukturierung auf, städtische Sondergebühren (MA 46) sollten jedoch verifiziert werden.";
-  }
-
-  // Cost items extracted / simulated
-  const costBreakdown = [
-    {
-      position: "Abbruch- & Stemmarbeiten",
-      category: "Labor",
-      amount: normText.includes("abbruch") ? 14500 : 8500,
-      percentage: 35,
-      justification: "Entspricht dem Wiener Kollektivvertrag für Bauhilfspersonal (Baugewerbe) samt Lohnnebenkosten."
-    },
-    {
-      position: "Baustoffe & Mörtelzufuhr",
-      category: "Material",
-      amount: normText.includes("mörtel") ? 9200 : 6400,
-      percentage: 25,
-      justification: "Lokaler Baustoffbezug im Großraum Wien (inkl. Logistikkostenzuschlag für beengte Verhältnisse)."
-    },
-    {
-      position: "Baustelleneinrichtung & Vorhaltung",
-      category: "Equipment",
-      amount: hasPower ? 4800 : 2500,
-      percentage: 15,
-      justification: "Pauschalsatz nach ÖNORM B 2061 für Sanierungsprojekte."
-    }
-  ];
-
-  // Contractual Risks
-  const contractualRisks: any[] = [];
-  if (!hasWinter) {
-    contractualRisks.push({
-      riskType: "Witterungsrisiko (Winterbau)",
-      severity: "Medium",
-      description: "Keine ausdrückliche Heizregelung oder Frostverzögerungsklausel vereinbart.",
-      contractualImpact: "Mögliche unentgeltliche Stillstandszeiten bei Frosttemperaturen unter -5°C."
-    });
-  }
-  if (!hasPermit) {
-    contractualRisks.push({
-      riskType: "Verkehrsrechtliche Bewilligungen (MA 46)",
-      severity: "High",
-      description: `Fehlende Gehwegsperrungsgebühr und unregelmäßige Containerstellplätze im Bezirk ${viennaDistrict || "Wien"}`,
-      contractualImpact: "Verwaltungsstrafen der Stadt Wien bei unbepreister Verkehrsflächennutzung."
-    });
-  }
-  if (hasAsbestos) {
-    contractualRisks.push({
-      riskType: "Schadstoffe & Altlasten",
-      severity: "High",
-      description: "Asbesthaltige Baustoffe im dokumentierten Altbestand vermutet oder explizit erwähnt.",
-      contractualImpact: "Sonderdeponiekosten in Niederösterreich können die Kalkulationsmarge komplett vernichten."
-    });
-  }
-
-  // Missing Positions
-  const missingPositions: any[] = [];
-  if (!hasScaffold) {
-    missingPositions.push({
-      positionName: "Fassadengerüst aufstellen & vorhalten (ÖNORM B 2211)",
-      estimatedCostImpact: "€ 3.500,- bis € 6.500,-",
-      whyEssential: "Ohne eigene Position haftet der Handwerker für die unverschuldete Vorhaltung über die Regelfrist hinaus.",
-      austrianNormReference: "ÖNORM B 2211"
-    });
-  }
-  if (!hasDisposal) {
-    missingPositions.push({
-      positionName: "Bauschuttentsorgung nach Wiener Restmassenkatalog",
-      estimatedCostImpact: "€ 120,- pro Tonne Muldengebühr",
-      whyEssential: "Das Trennungsgebot für Baustoffe ist in Wien behördlich geregelt. Unbepreiste Mulden führen zu Nachforderungen.",
-      austrianNormReference: "ÖNORM B 2205"
-    });
-  }
-  if (!hasPower) {
-    missingPositions.push({
-      positionName: "Baustrom- & Bauwasser-Anschluss pauschal",
-      estimatedCostImpact: "€ 950,- bis € 1.800,-",
-      whyEssential: "Fehlen diese Medien, verzögert sich der Hauptgewerke-Start. Der Generalunternehmer wälzt Kosten gerne ab.",
-      austrianNormReference: "ÖNORM B 2110"
-    });
-  }
-
-  // Underpriced positions
-  const underpricedPositions: any[] = [];
-  if (normText.includes("reinigung") || normText.includes("putz")) {
-    underpricedPositions.push({
-      positionName: "Bauschlussreinigung (besenrein)",
-      offeredPrice: "€ 1,50 / m2",
-      marketStandardPrice: "€ 4,50 / m2",
-      projectedLoss: "€ 600,-",
-      explanation: "Wiener Reinigungsfirmen verlangen für Grobreinigung signifikant höhere Pauschalen im Stadtgebiet."
-    });
-  } else {
-    underpricedPositions.push({
-      positionName: "Regiestunden Bauhilfskraft",
-      offeredPrice: "€ 34,00 / Std",
-      marketStandardPrice: "€ 48,50 / Std",
-      projectedLoss: "€ 1.450,-",
-      explanation: "Stundenverrechnungssatz deckt nicht die gesetzlichen Lohnnebenkosten des österreichischen Kollektivvertrags."
-    });
-  }
-
-  // Hidden costs
-  const hiddenCosts = [
-    {
-      potentialCostName: "Schneeräumung & Winter-Sicherungspflicht",
-      estimatedImpact: "€ 1.200,-",
-      triggerCondition: "Schneefall im Zeitraum November bis März bei unklaren Pflichten der MA 48."
-    },
-    {
-      potentialCostName: "Erhöhter Deponietarif für unsortierte Mischabfälle",
-      estimatedImpact: "Aufpreis von € 180,-/Tonne",
-      triggerCondition: "Gemeinsame Lagerung von Holz, Gipskarton und Ziegelresten ohne Trennung auf der Baustelle."
-    }
-  ];
-
-  // Questions before signing
-  const questionsBeforeSigning = [
-    `Wer übernimmt die Gebühren für Gebrauchsabgaben der Stadt Wien im Bezirk ${viennaDistrict || "Wien"}?`,
-    "Sind unvorhergesehene Erschwernisse beim Untergrund im Sinne der ÖNORM B 2110 vertraglich ausgeschlossen?",
-    "Wurden die Vorhaltewochen für das Arbeitsgerüst im Falle eines unverschuldeten Bauaufschubs zeitlich limitiert?",
-    "Wer trägt die Kosten für die behördliche Bauplatzeinzäunung im öffentlichen Verkehrsraum?"
-  ];
-
-  // Recommendations
-  const recommendations = [
-    "Fügen Sie die fehlende Baustelleneinrichtung unbedingt schriftlich vor Angebotsabgabe hinzu.",
-    "Bestehen Sie auf ein Schiedsgerichtsverfahren nach ÖNORM B 2110 zur schnellen Beilegung von Baukonflikten.",
-    "Vereinbaren Sie eine verbrauchskonforme Abrechnung der Energiekosten für Baustrom direkt mit dem Stromnetz Wien."
-  ];
-
-  // Alternative Offer
-  const alternativeOffer = {
-    title: "Sanierungsvorschlag & ÖNORM-konformes Gegenangebot (" + (documentName || "Muster_Bauvorhaben.txt") + ")",
-    description: `Vollständig kalkulierte Wiener Bauersatzaufstellung für Bezirk ${viennaDistrict || "10. Bezirk (Favoriten)"} mit rechtssicher integrierten ÖNORM-Kostensätzen zur Absicherung der Deckungsmarge.`,
-    items: [
-      {
-        position: "Baustelleneinrichtung (Einzäunung, Bauhütte, Beschilderung)",
-        quantity: "1",
-        unit: "Psch",
-        unitPrice: 1650,
-        totalPrice: 1650,
-        isCorrection: true,
-        reason: "Zwingend erforderlich gem. ÖNORM B 2110 zur Abgrenzung der Verkehrssicherungspflicht."
-      },
-      {
-        position: "Fassadengerüst aufstellen und abbrechen (B 2211)",
-        quantity: "180",
-        unit: "m2",
-        unitPrice: 14.50,
-        totalPrice: 2610,
-        isCorrection: !hasScaffold,
-        reason: "Vorhaltung für 6 Wochen inkludiert. Jede weitere Woche wird mit € 0,45/m2/Woche abgerechnet."
-      },
-      {
-        position: "Deponie-Container & sortenreiner Abtransport (B 2205)",
-        quantity: "4",
-        unit: "Stk",
-        unitPrice: 380,
-        totalPrice: 1520,
-        isCorrection: !hasDisposal,
-        reason: "Gewährleistet gesetzeskonforme Entsorgung über städtische Wiener Deponie-Anlagen."
-      },
-      {
-        position: "Provisorischer Baustrom- & Wasseranschluss",
-        quantity: "1",
-        unit: "Psch",
-        unitPrice: 980,
-        totalPrice: 980,
-        isCorrection: true,
-        reason: "Verbrauchserfassung über geeichte Zwischenzähler zur Vermeidung von GU-Pauschalzuschlägen."
-      }
-    ],
-    totalSum: 6760
-  };
-
-  // Clarification Letter
-  const clarificationLetter = {
-    subject: `Klärungsbedarf zur Ausschreibung ${documentName || "Schulbau / Dachsanierung"} - Bezirk ${viennaDistrict || "Wien"}`,
-    salutation: "Sehr geehrte Damen und Herren,",
-    body: "im Zuge unserer detaillierten Angebotskalkulation haben wir den übermittelten Ausschreibungstext einer vertieften bauwirtschaftlichen Prüfung unterzogen. Dabei sind wesentliche Unvollständigkeiten sowie Abweichungen von den Regelverfahren der ÖNORM-Richtlinien aufgefallen, die vor Vertragsunterzeichnung dringend einer präzisen Formulierung bedürfen:",
-    bullets: [
-      "Regelung der unverschuldeten Gerüstvorhaltung: Die ÖNORM B 2211 sieht eine Begrenzung vor. Wir bitten um Klarstellung, ob Mehrkosten über 4 Wochen hinaus im Sinne der ÖNORM abgegolten werden.",
-      "Gebrauchsabgaben der MA 46 / MA 28: Es fehlen Positionen für Gebühren bei Straßensperren. Bitte präzisieren Sie, ob diese direkt vom Bauherrn getragen werden.",
-      "Baustrom- & Bauwasserkraft: Wer veranlasst und bezahlt die Anschlüsse bei den Wiener Netzen?"
-    ],
-    closing: "Wir freuen uns auf Ihre zeitnahe Rückmeldung, um ein fundiertes und kosteneffizientes Angebot auf solider rechtlicher Basis legen zu können."
-  };
-
-  return {
-    executiveSummary: `Regelbasierter ÖNORM-Lokalkoeffizient aktiv (${documentName || "Ausschreibungsentwurf"}). Dieser Prüfbericht basiert auf Wiener Bauschutzverordnungen. Es wurden essenzielle Risiken bezüglich Baustellenvorhaltungen, Gerüststellung nach ÖNORM B 2211, und Baurestmassen-Deponiesteuer nach ÖNORM B 2205 aufgedeckt.`,
-    overallRiskScore,
-    overallRiskJustification,
-    costBreakdown,
-    contractualRisks,
-    missingPositions,
-    underpricedPositions,
-    hiddenCosts,
-    questionsBeforeSigning,
-    recommendations,
-    alternativeOffer,
-    clarificationLetter
-  };
-}
-
-// Utility for delays in backoff retries
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-// Robust multi-model cascade with exponential backoff for high reliability
-async function callGeminiWithFallback(aiInstance: any, contents: any[], schema: any): Promise<any> {
-  // Use highly reliable, extremely fast models to ensure instant responsiveness
-  const modelsToTry = ["gemini-3.6-flash", "gemini-3.1-flash-lite", "gemini-flash-latest"];
-  const maxRetries = 2;
-  let lastError: any = null;
-
-  for (const modelName of modelsToTry) {
-    for (let attempt = 1; attempt <= maxRetries; attempt++) {
-      try {
-        console.log(`[Gemini API] Attempting model "${modelName}" (Attempt ${attempt}/${maxRetries})...`);
-        const response = await aiInstance.models.generateContent({
-          model: modelName,
-          contents: contents,
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: schema,
-            systemInstruction: "You are RiskBau AI, an expert Austrian construction estimator, tender reviewer, and contract analyst specializing in ÖNORM standards.",
-          },
-        });
-
-        if (response && response.text) {
-          console.log(`[Gemini API] Success with model "${modelName}" on attempt ${attempt}.`);
-          return response;
-        }
-        throw new Error("Empty response text returned from model.");
-      } catch (error: any) {
-        lastError = error;
-        let errCode = error.status || error.code || (error.error && error.error.code);
-        let errMessage = error.message || "";
-
-        // If the error message is a JSON string (typical for Google API errors), parse it
-        if (typeof errMessage === "string" && errMessage.trim().startsWith("{")) {
-          try {
-            const parsedErr = JSON.parse(errMessage);
-            if (parsedErr.error) {
-              if (parsedErr.error.code) errCode = parsedErr.error.code;
-              if (parsedErr.error.message) errMessage = parsedErr.error.message;
-            }
-          } catch (e) {
-            // Ignore parse failure
-          }
-        }
-
-        const isTransient = errCode === 503 || errCode === 429 || 
-                            errMessage.includes("503") || 
-                            errMessage.includes("429") || 
-                            errMessage.toLowerCase().includes("unavailable") ||
-                            errMessage.toLowerCase().includes("demand") ||
-                            errMessage.toLowerCase().includes("busy") ||
-                            errMessage.toLowerCase().includes("overloaded");
-
-        console.log(`[Gemini API Info] Attempt ${attempt}/${maxRetries} for "${modelName}" returned: Code: ${errCode || "N/A"}. Transient: ${isTransient}. Reason: ${errMessage}`);
-
-        if (isTransient && attempt < maxRetries) {
-          const delay = Math.pow(2, attempt) * 1000 + Math.random() * 500;
-          console.log(`[Gemini API] Backing off for ${Math.round(delay)}ms due to transient condition...`);
-          await sleep(delay);
-        } else {
-          // Break out of retry loop for this model to try the next model cascade immediately
-          break;
-        }
-      }
-    }
-  }
-
-  throw lastError || new Error("All cascade models failed.");
+// One explicit application attempt; no automatic model cascade or retry loop.
+async function callGeminiOnce(aiInstance: GoogleGenAI, contents: any[], schema: any) {
+  const response = await aiInstance.models.generateContent({
+    model: "gemini-3.6-flash", contents,
+    config: {maxOutputTokens:8192,responseMimeType:"application/json",responseSchema:schema}
+  });
+  const reason=response.candidates?.[0]?.finishReason;if(reason&&reason!=='STOP')throw new Error('Incomplete provider output');
+  if (!response?.text) throw new Error("Empty provider response");
+  return response;
 }
 
 // Schema for the conversational voice chat
@@ -536,98 +247,7 @@ const voiceChatSchema = {
 app.post("/api/voice-chat", async (req, res) => {
   const { history, customText, companyType, viennaDistrict } = req.body;
 
-  if (!process.env.GEMINI_API_KEY) {
-    console.warn("⚠️ GEMINI_API_KEY is missing for voice chat. Using local fallback...");
-    let replyText = "Servus! Ich habe dich verstanden, aber mein Gehirn läuft gerade im Offline-Modus. ";
-    let updatedCustomText = "";
-    let checkOffItem = "";
-    let isEditorCleared = false;
-    let suggestedDocumentName = "";
-    let generatedKV: any = null;
-
-    const lastMessage = history[history.length - 1]?.text?.toLowerCase() || "";
-
-    if (lastMessage.includes("kv") || lastMessage.includes("kostenvoranschlag") || lastMessage.includes("offerte") || lastMessage.includes("preis") || lastMessage.includes("kalkul") || lastMessage.includes("generier") || lastMessage.includes("berechnen")) {
-      replyText += "Ich habe einen ÖNORM-konformen Kostenvoranschlag (KV) direkt aus unserem Gespräch generiert! Du kannst die Tabelle unten ansehen und in den Haupt-Editor laden.";
-      generatedKV = {
-        title: `ÖNORM-konformer Kostenvoranschlag (${companyType})`,
-        description: `Individuell kalkulierter Kostenvoranschlag für Bauarbeiten im Bezirk ${viennaDistrict || "Wien"}. Alle Preise verstehen sich exkl. USt. und basieren auf den Richtsätzen der Wiener Baukalkulation gem. ÖNORM B 2061.`,
-        items: [
-          {
-            position: "Baustelleneinrichtung & Absicherung (ÖNORM B 2110)",
-            quantity: "1 Psch",
-            unitPrice: 1850,
-            totalPrice: 1850,
-            reason: "Umfasst die verbrauchsunabhängige Baustelleneinrichtung, Vorhaltung & Bauzaun."
-          },
-          {
-            position: "Fassadengerüst aufstellen & vorhalten (ÖNORM B 2211)",
-            quantity: "120 m2",
-            unitPrice: 35,
-            totalPrice: 4200,
-            reason: "Gerüsterstellung der Lastklasse 3 samt Verankerung. Vorhaltezeit über 4 Wochen inkludiert."
-          },
-          {
-            position: "Bauschuttentsorgung per Mulde (ÖNORM B 2205)",
-            quantity: "2 Stk",
-            unitPrice: 450,
-            totalPrice: 900,
-            reason: "Sortenreiner Abtransport per 7m3-Mulde gem. Wiener Baustoff-Recyclingverordnung."
-          },
-          {
-            position: "MA 46 verkehrsrechtliche Genehmigungsgebühr",
-            quantity: "1 Psch",
-            unitPrice: 350,
-            totalPrice: 350,
-            reason: "Sicherung behördlicher Gehwegsperren & Containerstellplätze vor Ort."
-          }
-        ],
-        totalSum: 7300
-      };
-      updatedCustomText = `=== KOSTENVORANSCHLAG ===\nTitel: ${generatedKV.title}\n${generatedKV.description}\n\nPositionsaufstellung:\n` + 
-        generatedKV.items.map((i: any) => `- ${i.position}: ${i.quantity} à € ${i.unitPrice},- = € ${i.totalPrice},- (${i.reason})`).join("\n") + 
-        `\n\nGESAMTSUMME (netto): € ${generatedKV.totalSum},-`;
-      suggestedDocumentName = "Kostenvoranschlag_Generiert.txt";
-    } else if (lastMessage.includes("baustelle") || lastMessage.includes("einrichtung")) {
-      replyText += "Ich habe dir die vollständige, gesetzeskonforme ÖNORM B 2110 Position für die Baustelleneinrichtung in den Editor gelegt und Baustrom abgehakt!";
-      updatedCustomText = customText + `\n\n[ÖNORM B 2110 Position - Baustelleneinrichtung]\nDer Auftragnehmer hat die Baustelleneinrichtung gem. ÖNORM B 2110 pauschal bereitzustellen, einzuzäunen und in betriebsbereitem Zustand zu erhalten. Die Kosten für Baustrom, Bauwasser sowie alle behördlichen Gebrauchsabgaben der Stadt Wien sind einzurechnen.`;
-      checkOffItem = "baustrom";
-      suggestedDocumentName = "Baustelleneinrichtung_ONORM.txt";
-    } else if (lastMessage.includes("gerüst") || lastMessage.includes("geruest")) {
-      replyText += "Fassadengerüstung nach ÖNORM B 2211 eingefügt. Damit bist du gegen unbezahlte Vorhaltezeiten geschützt!";
-      updatedCustomText = customText + `\n\n[ÖNORM B 2211 Position - Fassadengerüstung]\nFassadengerüst aufstellen und für die gesamte Bauarbeitsphase betriebsbereit vorhalten. Vorhaltedauer über 4 Wochen wird gem. ÖNORM B 2211 gesondert vergütet. Der Auftraggeber verzichtet auf unverschuldete Gratisvorhaltezeiten.`;
-      checkOffItem = "geruest";
-      suggestedDocumentName = "Gerueststellung_ONORM.txt";
-    } else if (lastMessage.includes("schutt") || lastMessage.includes("entsorgung")) {
-      replyText += "Die ordnungsgemäße Schuttentsorgung nach dem Wiener Restmassen-Katalog wurde hinzugefügt und abgehakt!";
-      updatedCustomText = customText + `\n\n[ÖNORM B 2205 Position - Schuttentsorgung Mulde]\nBauschutt sortenrein trennen nach Wiener Restmassen-Katalog und ordnungsgemäß abführen. Die Entsorgungs- und Deponienachweise sind dem städtischen bauwirtschaftlichen Prüforgan unaufgefordert vorzulegen.`;
-      checkOffItem = "entsorgung";
-      suggestedDocumentName = "Schuttentsorgung_ONORM.txt";
-    } else if (lastMessage.includes("ma") && lastMessage.includes("46")) {
-      replyText += "Die Magistrats-Vorgabe MA 46 bezüglich Straßensperren und Gebrauchsabgaben wurde im Editor vermerkt.";
-      updatedCustomText = customText + `\n\n[Magistrats-Vorgabe MA 46 - Verkehrsfläche]\nDer Auftragnehmer hat alle Gebrauchsabgaben für temporäre Straßensperren, Gehwegnutzungen sowie Containeraufstellung direkt beim Magistrat 46 anzumelden und im Angebotspreis gesondert auszuweisen.`;
-      checkOffItem = "ma46";
-      suggestedDocumentName = "MA46_Genehmigung.txt";
-    } else if (lastMessage.includes("leeren") || lastMessage.includes("löschen") || lastMessage.includes("clear") || lastMessage.includes("reset")) {
-      replyText += "Ich habe das Textfeld für dich geleert. Wir können von vorne anfangen!";
-      isEditorCleared = true;
-    } else if (lastMessage.includes("trockenbauwand")) {
-      replyText += "Habe die einfache Trockenbau-Kurzbeschreibung für dich in eine vollkommen normgerechte ÖNORM B 3410 Standard-Ausschreibungsposition erweitert!";
-      updatedCustomText = customText + `\n\n[ÖNORM B 3410 - Trockenbauwand CW 75/100]\nStänderwand als Trennwand, beidseitig doppelt beplankt mit Gipskartonplatten (GKB 2x 12,5 mm) auf verzinktem Stahlblech-Rahmenprofil CW 75. Inklusive Mineralwolle-Dämmstoff d=50 mm, Schalldämmmaß min. 48 dB. Verspachtelung in Q3 Qualität fertig hergestellt nach Herstellervorschrift.`;
-      suggestedDocumentName = "Trockenbauwand_B3410.txt";
-    } else {
-      replyText += "Wie kann ich dir bei deinen Wiener Bauangeboten, ÖNORM-Prüfungen oder Ausschreibungen helfen? Frag mich ruhig nach Gerüsten, Entsorgung oder Baustelleneinrichtungen!";
-    }
-
-    return res.json({
-      replyText,
-      updatedCustomText,
-      checkOffItem,
-      isEditorCleared,
-      suggestedDocumentName,
-      generatedKV
-    });
-  }
+  if (!process.env.GEMINI_API_KEY?.trim()) return providerFailure(res);
 
   try {
     const formattedHistory = history.map((h: any) => `${h.role === "user" ? "User spoken" : "RiskBau AI"}: ${h.text}`).join("\n");
@@ -659,46 +279,26 @@ If they talk about something that matches one of our four key checklist items, r
 Keep your "replyText" warm, professional, authentic to Austria (using words like 'Servus', 'Grüß Gott', 'Sehr gerne', 'Schau ma mal', etc.). Make sure it is short (max 2-3 sentences) so it is clean for voice output synthesis.
 Return your answer in raw JSON matching the schema. Do not enclose in markdown blocks.`;
 
-    const response = await callGeminiWithFallback(ai, [prompt], voiceChatSchema);
+    const response = await callGeminiOnce(getAi(), [prompt], voiceChatSchema);
     const textResult = response.text;
     if (!textResult) throw new Error("Empty response from AI voice engine.");
     const parsed = JSON.parse(textResult.trim());
     return res.json(parsed);
-  } catch (err: any) {
-    if (err.message && err.message.includes("API key not valid")) {
-      console.warn("⚠️ Invalid GEMINI_API_KEY detected in voice chat. Falling back to default responses...");
-    } else {
-      console.warn("Voice chat API error:", err.message || err);
-    }
-    return res.json({
-      replyText: "Servus! Es gab eine kurze Leitungsstörung mit meiner AI-Zentrale, aber ich bin voll betriebsbereit. Frag mich einfach noch einmal!",
-      updatedCustomText: "",
-      checkOffItem: "",
-      isEditorCleared: false,
-      suggestedDocumentName: ""
-    });
+  } catch {
+    return providerFailure(res);
   }
 });
 
 // API Endpoint for analysis
-app.post("/api/analyze", async (req, res) => {
+app.post("/api/analyze", validateAnalysisRequest, async (req, res) => {
   const { documentText, documentName, documentType, companyType, viennaDistrict, fileData } = req.body;
 
   if (!documentText && !fileData) {
     return res.status(400).json({ error: "Es wurde weder Text noch ein Dokument für die Analyse übergeben." });
   }
 
-  // If the key is not set, run the fallback analysis directly and log to avoid crashing the user flow
-  if (!process.env.GEMINI_API_KEY) {
-    console.warn("⚠️ GEMINI_API_KEY is missing. Gracefully falling back to rule-based analysis engine...");
-    const fallbackReport = generateFallbackAnalysis(
-      documentText || "", 
-      documentName || "Unbenannt.txt", 
-      companyType || "All-purpose builder", 
-      viennaDistrict || "Wien"
-    );
-    return res.json(fallbackReport);
-  }
+  // Fail explicitly when the provider is not configured; never substitute an analysis.
+  if (!process.env.GEMINI_API_KEY?.trim()) return providerFailure(res);
 
   try {
     const prompt = `Analyze this construction document for a company operating in Vienna (Wien), Austria.
@@ -753,7 +353,7 @@ Return your answer strictly matching the structured JSON format specified. Do no
     // Add prompt instructions
     contents.push(prompt);
 
-    const response = await callGeminiWithFallback(ai, contents, documentAnalysisSchema);
+    const response = await callGeminiOnce(getAi(), contents, documentAnalysisSchema);
 
     const textResult = response.text;
     if (!textResult) {
@@ -763,26 +363,8 @@ Return your answer strictly matching the structured JSON format specified. Do no
     // Attempt parsing to make sure we return clean JSON
     const parsedData = JSON.parse(textResult.trim());
     return res.json(parsedData);
-  } catch (error: any) {
-    if (error.message && error.message.includes("API key not valid")) {
-      console.warn("⚠️ Invalid GEMINI_API_KEY detected. Gracefully falling back to rule-based analysis engine...");
-    } else {
-      console.warn("Analysis API Error (Triggering städtische fallback):", error.message || error);
-    }
-    // Graceful fallback to avoid throwing 500 or showing 503 UNAVAILABLE to client
-    try {
-      const fallbackReport = generateFallbackAnalysis(
-        documentText || "", 
-        documentName || "Unbenannt.txt", 
-        companyType || "All-purpose builder", 
-        viennaDistrict || "Wien"
-      );
-      return res.json(fallbackReport);
-    } catch (fallbackError: any) {
-      return res.status(500).json({
-        error: "Ein Fehler ist bei der lokalen Sicherheitsanalyse sowie dem Gemini-Verbindungsservice aufgetreten: " + (fallbackError.message || ""),
-      });
-    }
+  } catch {
+    return providerFailure(res);
   }
 });
 
@@ -813,19 +395,7 @@ app.post("/api/ai/optimize-clause", async (req, res) => {
     return res.status(400).json({ error: "Bitte übergeben Sie einen Klausel-Text zur Optimierung." });
   }
 
-  if (!process.env.GEMINI_API_KEY) {
-    return res.json({
-      originalText: clauseText,
-      optimizedClause: `[ÖNORM B 2110 konforme Klausel - ${companyType || "Baumeister"}]\n"${clauseText.trim()}"\n\nErgänzung zur Haftungsbegrenzung: Der Auftragnehmer haftet nur bei nachgewiesenem Vorsatz oder grober Fahrlässigkeit. Unverschuldete Stehzeiten durch Witterungseinflüsse (Frost < -5°C, Starkregen) gelten als stehzeitverlängernde Umstände gemäß ÖNORM B 2110 Punkt 6.5. Indexanpassungen erfolgen nach dem Baukostenindex (BKI) der Statistik Austria.`,
-      austrianNormReference: targetNorm || "ÖNORM B 2110 § 6.5 & ÖNORM B 2061",
-      keyImprovements: [
-        "Rechtssicherer Ausschluss von unverschuldeten Schlechtwetter-Pönalen",
-        "Wertsicherheitsklausel gekoppelt an Statistik Austria Baukostenindex",
-        "Haftungsdeckelung auf die Nettoauftragssumme"
-      ],
-      financialProtectionScore: "Sehr Hoch"
-    });
-  }
+  if (!process.env.GEMINI_API_KEY?.trim()) return providerFailure(res);
 
   try {
     const prompt = `Formulieren Sie die folgende Bauvertragsklausel um für ein österreichisches Bauunternehmen (${companyType || "Baumeister"}).
@@ -839,20 +409,11 @@ ${clauseText}
 Erstellen Sie eine professionelle, wasserdichte Formulierung für das Vertragswerk.
 Antworten Sie strictly im JSON-Format gemäß Schema.`;
 
-    const response = await callGeminiWithFallback(ai, [prompt], clauseOptimizerSchema);
+    const response = await callGeminiOnce(getAi(), [prompt], clauseOptimizerSchema);
     const parsed = JSON.parse(response.text.trim());
     return res.json(parsed);
-  } catch (err: any) {
-    return res.json({
-      originalText: clauseText,
-      optimizedClause: `[ÖNORM B 2110 konforme Klausel - ${companyType || "Baumeister"}]\n"${clauseText.trim()}"\n\nErgänzung zur Haftungsbegrenzung: Der Auftragnehmer haftet nur bei nachgewiesenem Vorsatz oder grober Fahrlässigkeit. Unverschuldete Stehzeiten durch Witterungseinflüsse gelten als stehzeitverlängernde Umstände gemäß ÖNORM B 2110. Indexanpassungen erfolgen nach dem Baukostenindex der Statistik Austria.`,
-      austrianNormReference: targetNorm || "ÖNORM B 2110 § 6.5",
-      keyImprovements: [
-        "Ausschluss unverschuldeter Schlechtwetter-Pönalen",
-        "Haftungsbegrenzung & Baukostenindex-Verankerung"
-      ],
-      financialProtectionScore: "Hoch"
-    });
+  } catch {
+    return providerFailure(res);
   }
 });
 
@@ -886,45 +447,7 @@ app.post("/api/ai/benchmark-pricing", async (req, res) => {
     return res.status(400).json({ error: "Bitte geben Sie eine Position für das Pricing-Benchmarking an." });
   }
 
-  if (!process.env.GEMINI_API_KEY) {
-    const posLower = positionName.toLowerCase();
-    let price = 48.50;
-    let unit = "m2";
-    let range = "€ 42,00 - € 58,00 / m2";
-
-    if (posLower.includes("aushub") || posLower.includes("erde")) {
-      price = 19.50;
-      unit = "m3";
-      range = "€ 18,50 - € 24,00 / m3";
-    } else if (posLower.includes("gerüst") || posLower.includes("rüst")) {
-      price = 14.80;
-      unit = "m2";
-      range = "€ 12,50 - € 18,00 / m2";
-    } else if (posLower.includes("entsorg") || posLower.includes("schutt") || posLower.includes("mulde")) {
-      price = 380;
-      unit = "Stk";
-      range = "€ 340,00 - € 420,00 / Mulde";
-    } else if (posLower.includes("beton") || posLower.includes("fundament")) {
-      price = 210;
-      unit = "m3";
-      range = "€ 190,00 - € 240,00 / m3";
-    }
-
-    return res.json({
-      positionName,
-      recommendedUnitPrice: price,
-      unit,
-      priceRange: range,
-      costBreakdown: {
-        laborPercent: 45,
-        materialPercent: 30,
-        machineryPercent: 15,
-        deponieMunicipalPercent: 10
-      },
-      austrianNormNotes: `Basiert auf den Wiener Baukalkulations-Richtsätzen 2026 für ${viennaDistrict || "Wien"} gem. ÖNORM B 2061 und Baugewerbe-Kollektivvertrag.`,
-      estimatorAdvice: "Rechnen Sie bei engen Wiener Straßenverhältnissen immer 8-12% Logistikkostenzuschlag für Magistrats-Bewilligungen (MA 46) ein."
-    });
-  }
+  if (!process.env.GEMINI_API_KEY?.trim()) return providerFailure(res);
 
   try {
     const prompt = `Analysieren Sie als Baukalkulant für Wien (Österreich) den marktüblichen Richtpreis 2026 für folgende Bauposition:
@@ -935,19 +458,11 @@ Wiener Bezirk: ${viennaDistrict || "Ganz Wien"}
 Geben Sie eine präzise Preisempfehlung in EUR (exkl. USt.), die Kostenaufschlüsselung (Arbeit, Material, Maschinen, Deponie/Magistrat), relevante ÖNORM B 2061 Hinweise und Kalkulationstipps.
 Antworten Sie strictly im JSON-Format gemäß Schema.`;
 
-    const response = await callGeminiWithFallback(ai, [prompt], priceBenchmarkSchema);
+    const response = await callGeminiOnce(getAi(), [prompt], priceBenchmarkSchema);
     const parsed = JSON.parse(response.text.trim());
     return res.json(parsed);
-  } catch (err: any) {
-    return res.json({
-      positionName,
-      recommendedUnitPrice: 48.50,
-      unit: "m2",
-      priceRange: "€ 42,00 - € 58,00 / m2",
-      costBreakdown: { laborPercent: 45, materialPercent: 30, machineryPercent: 15, deponieMunicipalPercent: 10 },
-      austrianNormNotes: "Richtpreis gem. ÖNORM B 2061 für den Großraum Wien.",
-      estimatorAdvice: "Unbedingt Regiestundenregeln für unvorhergesehene Altbaubedingungen nach ÖNORM B 2110 verankern."
-    });
+  } catch {
+    return providerFailure(res);
   }
 });
 
@@ -971,24 +486,7 @@ app.post("/api/ai/generate-letter", async (req, res) => {
     return res.status(400).json({ error: "Bitte geben Sie einen Grund oder Typ für das Schreiben an." });
   }
 
-  if (!process.env.GEMINI_API_KEY) {
-    return res.json({
-      letterTitle: letterType || "Formelles ÖNORM-Schreiben",
-      subject: `ÖNORM B 2110 Mitteilung bzgl. Bauvorhaben ${documentName || "Wiener Bauprojekt"}`,
-      salutation: "Sehr geehrte Damen und Herren der ÖBA / Bauleitung,",
-      bodyParagraphs: [
-        `wir nehmen Bezug auf das genannte Projekt im Bezirk ${viennaDistrict || "Wien"} sowie die vorliegenden Kalkulationsgrundlagen.`,
-        `Im Zuge unserer vertieften technischen Prüfung gemäß ÖNORM B 2110 müssen wir Sie hiermit formell auf wesentliche Leistungsabweichungen und abklärungsbedürftige Vorhaltepflichten hinweisen.`,
-        `Um einen reibungslosen Bauablauf ohne unvorhergesehene Stillstandszeiten zu gewährleisten, beantragen wir die schriftliche Klärung der nachstehenden Punkte vor Arbeitsbeginn.`
-      ],
-      normParagraphs: [
-        "ÖNORM B 2110 § 7.4 (Mehrkostenforderung bei unverschuldeten Behinderungsgründen)",
-        "ÖNORM B 2061 (Ausweisung verbrauchsunabhängiger Baustelleneinrichtungskosten)",
-        "Wiener Gebrauchsabgabegesetz / MA 46 (Verkehrsrechtliche Bewilligungen)"
-      ],
-      closing: `Mit freundlichen Grüßen,\n${companyName || "Ihr Baumeister-Fachbetrieb GmbH"}`
-    });
-  }
+  if (!process.env.GEMINI_API_KEY?.trim()) return providerFailure(res);
 
   try {
     const prompt = `Erstellen Sie ein formelles, rechtssicheres Bau-Schreiben (in Österreichischem Hochdeutsch) für ein Bauunternehmen (${companyName || "Bauunternehmung GmbH"}).
@@ -1003,23 +501,18 @@ ${context}
 Formulieren Sie ein höfliches, aber bestimmtes offizielles Schreiben mit Verweisen auf relevante ÖNORM-Bestimmungen (ÖNORM B 2110, B 2061 etc.).
 Antworten Sie strictly im JSON-Format gemäß Schema.`;
 
-    const response = await callGeminiWithFallback(ai, [prompt], generateLetterSchema);
+    const response = await callGeminiOnce(getAi(), [prompt], generateLetterSchema);
     const parsed = JSON.parse(response.text.trim());
     return res.json(parsed);
-  } catch (err: any) {
-    return res.json({
-      letterTitle: letterType || "Formelles ÖNORM-Schreiben",
-      subject: `ÖNORM B 2110 Mitteilung bzgl. ${documentName || "Bauvorhaben"}`,
-      salutation: "Sehr geehrte Damen und Herren,",
-      bodyParagraphs: [
-        "wir beziehen uns auf die Ausschreibung und weisen gemäß ÖNORM B 2110 auf Klärungsbedarf bei den Baustellennebenkosten hin.",
-        "Bitte bestätigen Sie die Übernahme der Kosten für Baustellensicherung und Gebrauchsabgaben der Stadt Wien."
-      ],
-      normParagraphs: ["ÖNORM B 2110 § 6.5", "ÖNORM B 2061"],
-      closing: `Mit freundlichen Grüßen,\n${companyName || "Bauunternehmung GmbH"}`
-    });
+  } catch {
+    return providerFailure(res);
   }
 });
+
+return app;
+}
+const app=createApp();
+const PORT=3000;
 
 // Configure Vite middleware or static files serving
 async function setupVite() {
@@ -1047,6 +540,7 @@ async function setupVite() {
   });
 }
 
-setupVite().catch((err) => {
+export { app };
+if (process.env.NODE_ENV !== "test") setupVite().catch((err) => {
   console.error("Failed to start server:", err);
 });
