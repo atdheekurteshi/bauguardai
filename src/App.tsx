@@ -15,9 +15,14 @@ import { User, AnalysisResult } from "./types";
 
 import {createAnalysisRunner, AnalysisCancelled} from "./lib/analysisLifecycle";
 import {createDemoSession} from "./lib/demoSession";
-import { createReportHistory, recoverReport } from "./lib/reportHistory";
+import {createAccountSession, type Account} from "./lib/account";
+import {apiFetch} from "./lib/apiFetch";
+import AccountScreen from "./components/AccountScreen";
+import SiteFooter from "./components/SiteFooter";
+import { accountHistoryKey, createReportHistory, recoverReport } from "./lib/reportHistory";
 
-export default function App() {
+/** Without an account provider the app stays the local demo, which has no AI access. */
+export default function App({account = null}: {account?: Account | null} = {}) {
   const viewRevision=useRef(0),renderedView=viewRevision.current;
   const [activeScreen, commitScreen] = useState<"landing" | "login" | "dashboard" | "report" | "pricing">("landing");
   const screenRef=useRef(activeScreen);
@@ -46,7 +51,11 @@ export default function App() {
   };
 
   const reportClipboardGate=useRef(createReportClipboardGate());
-  const demoStore=useRef<ReturnType<typeof createDemoSession>|null>(null);
+  const demoStore=useRef<Pick<ReturnType<typeof createDemoSession>,'load'|'save'|'close'>|null>(null);
+  const openSession=()=>account?createAccountSession(account,()=>{if(mounted.current)setSessionError("Abmelden wurde nicht bestätigt. Bitte Seite neu laden und erneut abmelden.");}):createDemoSession(window.localStorage);
+  const openAccountId=useRef<string|null>(null);
+  const verifiedAccountId=()=>{const current=account?.current();return current?.verified?current.uid:null;};
+  const [,showAccountChange]=useState(0);
   const [sessionError,setSessionError]=useState<string|null>(null);
   const historyStore = useRef<ReturnType<typeof createReportHistory> | null>(null);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -58,13 +67,13 @@ export default function App() {
   const confirmClose=()=>!pendingRef.current||window.confirm('Ungespeicherter Bericht: Vor dem Schließen als TXT sichern. Ansicht trotzdem schließen? Downloads und gespeicherter Verlauf bleiben unverändert.');
   const [analysisPending,setAnalysisPending]=useState(false);
   const analysisRunner=useRef<ReturnType<typeof createAnalysisRunner>|null>(null);
-  analysisRunner.current ??= createAnalysisRunner(fetch,busy=>{if(mounted.current)setAnalysisPending(busy);});
+  analysisRunner.current ??= createAnalysisRunner(apiFetch,busy=>{if(mounted.current)setAnalysisPending(busy);});
   const cancelDisplayedAnalysis=analysisRunner.current.captureCancel();
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;sessionGeneration.current++;analysisRunner.current?.invalidate();};},[]);
   const reloadHistory = () => {
     if(analysisRunner.current?.isBusy())return;
     try {
-      historyStore.current ??= createReportHistory(window.localStorage);
+      historyStore.current ??= createReportHistory(window.localStorage,account?accountHistoryKey(verifiedAccountId()):undefined);
       const loaded=historyStore.current.load();setHistory(loaded);
       const pending=pendingRef.current;
       if(!pending && activeReportRef.current){
@@ -90,11 +99,24 @@ export default function App() {
     sessionGeneration.current++;documentDraft.current=null;retainReport(null);setRecoveryNotice(null);
     analysisRunner.current?.invalidate();setActiveReport(null);setReturnReportId(null);
     setUser(null);setActiveScreen("landing");setHistory([]);setHistoryReady(false);setHistoryError(null);historyStore.current=null;
-    try{demoStore.current ??= createDemoSession(window.localStorage);const profile=demoStore.current.load();setSessionError(null);
+    try{demoStore.current ??= openSession();const profile=demoStore.current.load();openAccountId.current=verifiedAccountId();setSessionError(null);
       if(profile){setUser(profile);setActiveScreen("dashboard");reloadHistory();}
     }catch{setSessionError("Gespeichertes Demoprofil konnte nicht geprüft werden. Daten bleiben erhalten. Bitte erneut prüfen oder das lokale Profil schließen.");}
   };
   useEffect(()=>{loadDemoProfile();},[]);
+  // Sign-in, sign-out and account changes arrive here, including from another tab.
+  useEffect(()=>account?.subscribe(()=>{
+    if(!mounted.current)return;
+    const next=verifiedAccountId();
+    if(next===openAccountId.current){showAccountChange(count=>count+1);return;}
+    openAccountId.current=next;
+    // Another person must never see the previous account's document or reports.
+    sessionGeneration.current++;viewRevision.current++;documentDraft.current=null;retainReport(null);setRecoveryNotice(null);
+    analysisRunner.current?.invalidate();setActiveReport(null);setReturnReportId(null);
+    setUser(null);setActiveScreen("landing");setHistory([]);setHistoryReady(false);setHistoryError(null);historyStore.current=null;
+    demoStore.current ??= openSession();const profile=demoStore.current.load();setSessionError(null);
+    if(profile){setUser(profile);setActiveScreen("dashboard");reloadHistory();}
+  }),[account]);
   const saveHistory = (updated: AnalysisResult[]) => {
     try {
       if (!historyReady || !historyStore.current) throw new Error('Verlauf nicht bereit');
@@ -127,6 +149,7 @@ export default function App() {
     sessionGeneration.current++;documentDraft.current=null;retainReport(null);setRecoveryNotice(null);
     analysisRunner.current?.invalidate();setActiveReport(null);setReturnReportId(null);
     setUser(null);setActiveScreen("landing");setHistory([]);setHistoryReady(false);setHistoryError(null);historyStore.current=null;
+    openAccountId.current=null;
     try{if(!demoStore.current)throw Error();demoStore.current.close();setSessionError(null);}
     catch{setSessionError("Ansicht geschlossen, dauerhaftes Schließen aber nicht bestätigt. Beim Neuladen kann das alte Demoprofil wieder erscheinen. Bitte lokales Profil erneut schließen oder gespeichertes Profil prüfen.");}
   };
@@ -202,7 +225,7 @@ export default function App() {
     if(!currentSession()||screenRef.current!=='dashboard')throw new AnalysisCancelled();
     if(pendingRef.current)throw Error('Offenen Bericht zuerst speichern, als TXT sichern oder ausdrücklich verwerfen.');
     if (!historyReady||confirmedHistory.current!==history) throw new Error("Verlauf bitte zuerst neu laden, bevor eine neue Analyse gestartet wird.");
-    if(!user)throw Error('Lokales Demoprofil bitte zuerst öffnen.');
+    if(!user)throw Error(account?'Bitte zuerst anmelden.':'Lokales Demoprofil bitte zuerst öffnen.');
     return analysisRunner.current!.run(payload,report=>{
       retainReport(report);setActiveReport(report);
       if(saveHistory([report,...history]))retainReport(null);
@@ -212,8 +235,9 @@ export default function App() {
   // Screen Router rendering switchboard with Zero-Trust Route Guarding
   return (
     <div className="bg-gray-50 min-h-screen text-gray-900 font-sans antialiased overflow-x-hidden" id="app-window">
-      <div role="note" className="bg-amber-50 border-b border-amber-300 p-4 text-sm print:hidden"><strong>Lokaler Demo-Arbeitsbereich.</strong> Kein verifiziertes Konto, keine bezahlten Berechtigungen. Demopläne lösen keinen Kauf aus. Der Verlauf ist unverschlüsselt und für diesen Browser gemeinsam; ein Profilwechsel trennt ihn nicht. KI-Zugriff wartet auf eine echte Server-Anmeldung. Bitte nur Beispieldokumente verwenden.</div>
-      {sessionError&&<div role="alert" className="bg-amber-50 border border-amber-400 p-4 print:hidden"><p>{sessionError}</p><button type="button" onClick={loadDemoProfile} className="underline min-h-[48px] mr-5">Gespeichertes Demoprofil prüfen</button><button type="button" onClick={handleLogout} className="underline min-h-[48px]">Lokales Profil erneut schließen</button></div>}
+      {!account&&<div role="note" className="bg-amber-50 border-b border-amber-300 p-4 text-sm print:hidden"><strong>Lokaler Demo-Arbeitsbereich.</strong> Kein verifiziertes Konto, keine bezahlten Berechtigungen. Demopläne lösen keinen Kauf aus. Der Verlauf ist unverschlüsselt und für diesen Browser gemeinsam; ein Profilwechsel trennt ihn nicht. KI-Zugriff wartet auf eine echte Server-Anmeldung. Bitte nur Beispieldokumente verwenden.</div>}
+      {sessionError&&account&&<p role="alert" className="bg-amber-50 border border-amber-400 p-4 print:hidden">{sessionError}</p>}
+      {sessionError&&!account&&<div role="alert" className="bg-amber-50 border border-amber-400 p-4 print:hidden"><p>{sessionError}</p><button type="button" onClick={loadDemoProfile} className="underline min-h-[48px] mr-5">Gespeichertes Demoprofil prüfen</button><button type="button" onClick={handleLogout} className="underline min-h-[48px]">Lokales Profil erneut schließen</button></div>}
       {historyError && <div role="alert" className="bg-amber-50 border border-amber-400 p-4 print:hidden">
         <p>{historyError}</p><button type="button" disabled={analysisPending} onClick={reloadVisibleHistory} className="underline">Verlauf neu laden</button>
       </div>}
@@ -240,7 +264,9 @@ export default function App() {
       )}
 
       {activeScreen === "login" && (
-        <AuthScreen 
+        account
+          ? <AccountScreen account={account} onBack={() => {if(ownsProfileTransition()&&screenRef.current===activeScreen&&user===null)setActiveScreen("landing");}}/>
+          : <AuthScreen 
           onAuthSuccess={handleAuthSuccess} 
           onBack={() => {if(ownsProfileTransition()&&screenRef.current===activeScreen&&user===null)setActiveScreen("landing");}} 
         />
@@ -248,14 +274,16 @@ export default function App() {
 
       {/* Zero-Trust Protected Route Fallback */}
       {(activeScreen === "dashboard" || activeScreen === "report") && !user && (
-        <AuthScreen 
+        account
+          ? <AccountScreen account={account} onBack={() => {if(ownsProfileTransition()&&screenRef.current===activeScreen&&user===null)setActiveScreen("landing");}}/>
+          : <AuthScreen 
           onAuthSuccess={handleAuthSuccess} 
           onBack={() => {if(ownsProfileTransition()&&screenRef.current===activeScreen&&user===null)setActiveScreen("landing");}} 
         />
       )}
 
       {activeScreen === "dashboard" && user && (
-        <Dashboard clipboardGate={reportClipboardGate.current}
+        <Dashboard clipboardGate={reportClipboardGate.current} signedIn={account !== null}
           user={user}
           returnReportId={returnReportId}
           initialDocumentDraft={documentDraft.current}
@@ -291,9 +319,10 @@ export default function App() {
             }
           }}
           onSelectPlan={handleSelectPlan}
-          currentPlan={user?.subscriptionPlan || "Free"}
+          currentPlan={user?.subscriptionPlan}
         />
       )}
+      <SiteFooter account={account} onDeleted={uid=>{try{window.localStorage.removeItem(accountHistoryKey(uid));}catch{/* Storage is unavailable, so nothing is kept there. */}}}/>
     </div>
   );
 }

@@ -21,7 +21,7 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]) {
   const downloading=page.waitForEvent('download');await page.getByRole('button',{name:'TXT herunterladen',exact:true}).click();
   const stream=await (await downloading).createReadStream();let text='';for await (const chunk of stream!)text+=chunk.toString('utf8');expect(text).toContain('Fixture cost.');expect(text).toContain('Fixture letter');
   await page.reload();await page.getByRole('button',{name:viewport.width<1000?'Verlauf':'Mein Verlauf',exact:true}).click();
-  await page.getByRole('heading',{name:'fixture.pdf',exact:true}).click();await expect(page.getByRole('heading',{name:'fixture.pdf',exact:true})).toBeVisible();expect(calls).toBe(1);
+  await page.getByRole('button',{name:'Bericht öffnen: fixture.pdf',exact:true}).click();await expect(page.getByRole('heading',{name:'fixture.pdf',exact:true})).toBeVisible();expect(calls).toBe(1);
  });
  test('unreadable history preserves bytes and exposes reload without seeding demo',async({page})=>{
   await page.addInitScript(()=>localStorage.setItem('bauAnalyseHistory','{broken'));

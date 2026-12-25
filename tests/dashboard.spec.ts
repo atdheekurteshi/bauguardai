@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { report } from './fixtures/report.mjs';
 
 test.describe('Dashboard Feature Simplification', () => {
   test.beforeEach(async ({ page }) => {
@@ -39,18 +40,17 @@ test.describe('Dashboard Feature Simplification', () => {
     // The submit button should now be enabled
     await expect(submitBtn).toBeEnabled();
 
-    // Hold the analysis request briefly so the loading state is observable
-    // (without a GEMINI_API_KEY the rule-based fallback answers almost instantly).
+    // The demo has no AI access, so answer with a fixture. Hold it briefly to observe the loading state.
     await page.route('**/api/analyze', async (route) => {
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      await route.continue();
+      await route.fulfill({ json: report });
     });
 
     // Click submit
     await submitBtn.click();
 
     // Should show loading state (button text changes)
-    await expect(page.getByText('Bitte warten, wir suchen nach Risiken...')).toBeVisible();
+    await expect(page.getByText('Analyse angefordert. Bitte warten…')).toBeVisible();
 
     // Eventually it should load the report screen
     await expect(page.getByRole('heading', { name: 'Gefundene Risiken' })).toBeVisible({ timeout: 10000 });
@@ -107,6 +107,9 @@ test.describe('Dashboard Feature Simplification', () => {
   });
 
   test('Analysis & Report AI Assistant: Runs analysis on sample document and tests report AI Q&A', async ({ page }) => {
+    await page.route('**/api/analyze', (route) => route.fulfill({ json: report }));
+    await page.route('**/api/voice-chat', (route) => route.fulfill({ json: { replyText: 'Fixture answer: ÖNORM B 2110' } }));
+
     // Select sample document
     const sampleBtn = page.getByRole('button', { name: /Ausschreibung Baumeisterarbeit/i }).first();
     await sampleBtn.click();
@@ -126,6 +129,6 @@ test.describe('Dashboard Feature Simplification', () => {
     await sampleAiQ.click();
 
     // Verify AI answer appears in report
-    await expect(page.getByText(/ÖNORM B 2110/i).first()).toBeVisible();
+    await expect(page.getByText('Fixture answer: ÖNORM B 2110')).toBeVisible();
   });
 });

@@ -7,8 +7,11 @@
     "dev": "tsx server.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
-    "clean": "rm -rf dist server.js",
+    "clean": "rm -rf dist .test-build",
     "lint": "tsc --noEmit",
+    "test": "node scripts/test-unit.mjs",
+    "test:account": "node scripts/test-account.mjs",
+    "check:launch": "node scripts/check-launch.mjs",
     "test:e2e": "playwright test",
     "test:unit": "esbuild server/validateAnalysisInput.ts --bundle --platform=node --format=esm --outfile=.test-build/validateAnalysisInput.mjs && node --test tests/analysis-validation.test.mjs",
     "test:http": "esbuild server/validateAnalysisRequest.ts --bundle --platform=node --format=esm --outfile=.test-build/validateAnalysisRequest.mjs && node --test tests/analysis-http.test.mjs",
@@ -27,26 +30,34 @@
     "test:history-recovery": "esbuild src/lib/reportHistory.ts src/lib/analysisLifecycle.ts --bundle --platform=node --format=esm --outdir=.test-build --out-extension:.js=.mjs && node --test tests/history-recovery.test.mjs tests/report-history.test.mjs tests/analysis-lifecycle.test.mjs tests/dashboard-analysis-owner.test.mjs"
   },
   "dependencies": {
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@google/genai": "^2.4.0",
-    "@tailwindcss/vite": "^4.1.14",
-    "@vitejs/plugin-react": "^5.0.4",
-    "lucide-react": "^0.546.0",
-    "react": "^19.0.1",
-    "react-dom": "^19.0.1",
-    "vite": "^6.2.3",
-    "express": "^4.21.2",
     "dotenv": "^17.2.3",
-    "motion": "^12.23.24"
+    "express": "^4.21.2",
+    "express-rate-limit": "^8.7.6",
+    "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
+    "helmet": "^9.0.0",
+    "lucide-react": "^0.546.0",
+    "motion": "^12.23.24",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.1",
+    "@tailwindcss/vite": "^4.1.14",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
+    "@vitejs/plugin-react": "^5.0.4",
     "autoprefixer": "^10.4.21",
     "esbuild": "^0.25.0",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
     "vite": "^6.2.3"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

@@ -53,7 +53,7 @@ export default function LandingPage({ onStartDemo, onGoToPricing }: LandingPageP
               className="space-y-4"
             >
               <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-sm font-semibold shadow-2xs">
-                <span>🎁 Aktion: 1 Tag kostenloser Vollzugriff (24h Gratis)</span>
+                <span>Kostenlos starten, ohne Kreditkarte</span>
               </div>
 
               <h1 className="text-5xl md:text-7xl font-semibold tracking-tight text-zinc-900 leading-[1.1]">
@@ -68,7 +68,7 @@ export default function LandingPage({ onStartDemo, onGoToPricing }: LandingPageP
               transition={{ duration: 0.5, delay: 0.1 }}
               className="text-xl text-zinc-500 max-w-2xl mx-auto leading-relaxed"
             >
-              Lade deine Ausschreibungen oder Angebote hoch. Wir finden versteckte Risiken und fehlende Positionen in Sekunden — ganz ohne Jurastudium.
+              Lade deine Ausschreibungen oder Angebote hoch. Die KI weist dich auf mögliche Risiken und fehlende Positionen hin, verständlich erklärt.
             </motion.p>
 
             <motion.div
@@ -93,22 +93,6 @@ export default function LandingPage({ onStartDemo, onGoToPricing }: LandingPageP
                 Preise ansehen
               </button>
             </motion.div>
-
-            {/* Demographic Verification Badge & Highlight Profile */}
-            <div className="pt-8 flex justify-center">
-              <div className="bg-white border border-zinc-200/80 shadow-xs p-4 rounded-2xl flex items-center gap-4 max-w-md text-left">
-                <img 
-                  src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&q=80" 
-                  alt="Profilbild von DI Markus Hofer – Baumeister & Bauingenieur"
-                  className="w-12 h-12 rounded-full object-cover border-2 border-blue-600 shrink-0" 
-                />
-                <div>
-                  <p className="text-xs text-zinc-500 font-medium">Vertraut von Baumeistern in ganz Österreich & DACH</p>
-                  <p className="text-sm font-semibold text-zinc-900">DI Markus Hofer</p>
-                  <p className="text-xs text-zinc-600">Baumeister & Bauingenieur (Wien / Linz)</p>
-                </div>
-              </div>
-            </div>
           </div>
         </section>
 
@@ -130,7 +114,7 @@ export default function LandingPage({ onStartDemo, onGoToPricing }: LandingPageP
                 {
                   icon: <Clock className="w-8 h-8 text-emerald-600" />,
                   title: "Spart dir Stunden",
-                  desc: "Die manuelle Durchsicht dauert oft ewig. Wir erledigen das in weniger als einer Minute."
+                  desc: "Die manuelle Durchsicht dauert oft ewig. Eine erste Einschätzung bekommst du meist nach kurzer Wartezeit."
                 },
                 {
                   icon: <TrendingUp className="w-8 h-8 text-amber-600" />,
@@ -160,12 +144,12 @@ export default function LandingPage({ onStartDemo, onGoToPricing }: LandingPageP
                 {
                   step: "1",
                   title: "Dokument hochladen",
-                  desc: "Egal ob PDF, Word oder kopierter Text. Lade dein Dokument sicher in unsere Plattform."
+                  desc: "PDF, Bild, Textdatei oder kopierter Text. Word-Dateien bitte vorher als PDF speichern."
                 },
                 {
                   step: "2",
                   title: "Kurz warten",
-                  desc: "Unser System prüft jede einzelne Zeile auf Auffälligkeiten und gleicht sie mit aktuellen Standards ab."
+                  desc: "Die KI durchsucht dein Dokument nach typischen Risiken, fehlenden Positionen und auffälligen Preisen."
                 },
                 {
                   step: "3",
@@ -191,13 +175,13 @@ export default function LandingPage({ onStartDemo, onGoToPricing }: LandingPageP
         </section>
       </main>
 
-      <footer className="bg-white border-t border-zinc-200 py-12 text-center">
+      <div className="bg-white border-t border-zinc-200 py-12 text-center">
         <div className="flex items-center justify-center gap-2 mb-4">
           <div className="w-6 h-6 bg-zinc-900 rounded flex items-center justify-center text-white font-bold text-xs">R</div>
           <span className="font-semibold text-zinc-900">RiskBau</span>
         </div>
         <p className="text-zinc-400 text-sm">© 2026 RiskBau. Alle Rechte vorbehalten.</p>
-      </footer>
+      </div>
     </div>
   );
 }

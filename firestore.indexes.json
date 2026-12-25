@@ -1,0 +1,6 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    {"collectionGroup": "bauguard_ai_usage", "fieldPath": "expiresAt", "ttl": true, "indexes": []}
+  ]
+}

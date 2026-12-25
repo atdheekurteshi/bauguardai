@@ -1,4 +1,5 @@
 import type {ClauseOptimizerResult,PriceBenchmarkResult,GeneratedLetterResult} from '../types';
+import {serviceMessage} from './serviceMessage';
 const invalid = () => new Error('Die KI-Antwort ist unvollständig. Es wurde kein Ergebnis übernommen. Bitte erneut versuchen.');
 function fields(v: unknown, keys: string[]): Record<string,any> {
  if(!v || typeof v!=='object' || Array.isArray(v))throw invalid();
@@ -44,7 +45,7 @@ export async function requestAi<T>(url:string,payload:unknown,validate:(v:unknow
    try{response=await transport(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload),signal:controller.signal});}
    catch{throw new Error('Keine Verbindung zum KI-Dienst. Deine Eingabe bleibt erhalten. Bitte später erneut versuchen.');}
    check();
-   if(!response.ok)throw new Error('Der KI-Dienst konnte kein Ergebnis erstellen. Deine Eingabe bleibt erhalten. Bitte später erneut versuchen.');
+   if(!response.ok)throw new Error(await serviceMessage(response)??'Der KI-Dienst konnte kein Ergebnis erstellen. Deine Eingabe bleibt erhalten. Bitte später erneut versuchen.');
    let data:unknown;try{data=await response.json();}catch{throw invalid();}
    check();return validate(data);
   };
