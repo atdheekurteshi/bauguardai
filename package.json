@@ -1,5 +1,5 @@
 {
-  "name": "react-example",
+  "name": "bauguardai",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -9,6 +9,7 @@
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "test:e2e": "playwright test",
     "test:unit": "esbuild server/validateAnalysisInput.ts --bundle --platform=node --format=esm --outfile=.test-build/validateAnalysisInput.mjs && node --test tests/analysis-validation.test.mjs",
     "test:http": "esbuild server/validateAnalysisRequest.ts --bundle --platform=node --format=esm --outfile=.test-build/validateAnalysisRequest.mjs && node --test tests/analysis-http.test.mjs",
     "test:history": "esbuild src/lib/reportHistory.ts --bundle --platform=node --format=esm --outfile=.test-build/reportHistory.mjs && node --test tests/report-history.test.mjs",

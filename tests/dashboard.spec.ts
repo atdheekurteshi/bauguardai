@@ -6,16 +6,14 @@ test.describe('Dashboard Feature Simplification', () => {
     await page.goto('/');
 
     // We need to bypass the landing page and auth to get to the dashboard.
-    // Assuming the flow: Landing -> Click "Jetzt kostenlos testen" -> Auth Screen -> Fill form -> Dashboard
+    // Flow: Landing -> Click "Jetzt Dokument prüfen" -> Local demo profile -> Dashboard
 
     // 1. Landing Page: Click CTA
-    await page.getByRole('button', { name: 'Jetzt kostenlos testen' }).click();
+    await page.getByRole('button', { name: 'Jetzt Dokument prüfen' }).click();
 
-    // 2. Auth Screen: Login as existing user to save time
-    await page.getByRole('button', { name: 'Hier anmelden' }).click(); // switch to login if needed, or just fill
-    await page.getByPlaceholder('hallo@firma.at').fill('test@example.com');
-    await page.getByPlaceholder('••••••••').fill('password123');
-    await page.getByRole('button', { name: 'Anmelden' }).click();
+    // 2. Local demo profile: only a display name is needed (no password, no real account)
+    await page.getByLabel('Lokaler Anzeigename').fill('Test Bau GmbH');
+    await page.getByRole('button', { name: 'Lokalen Demo-Arbeitsbereich öffnen' }).click();
 
     // Wait for Dashboard to load (checking for the welcome message)
     await expect(page.getByRole('heading', { name: 'Lass uns ein Dokument prüfen.' })).toBeVisible();
@@ -41,6 +39,13 @@ test.describe('Dashboard Feature Simplification', () => {
     // The submit button should now be enabled
     await expect(submitBtn).toBeEnabled();
 
+    // Hold the analysis request briefly so the loading state is observable
+    // (without a GEMINI_API_KEY the rule-based fallback answers almost instantly).
+    await page.route('**/api/analyze', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await route.continue();
+    });
+
     // Click submit
     await submitBtn.click();
 
@@ -48,7 +53,7 @@ test.describe('Dashboard Feature Simplification', () => {
     await expect(page.getByText('Bitte warten, wir suchen nach Risiken...')).toBeVisible();
 
     // Eventually it should load the report screen
-    await expect(page.getByRole('heading', { name: 'Risikobericht' }).first()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole('heading', { name: 'Gefundene Risiken' })).toBeVisible({ timeout: 10000 });
   });
 
   test('Error Path: Form should prevent empty submissions', async ({ page }) => {
