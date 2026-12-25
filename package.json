@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit",
     "test": "node scripts/test-unit.mjs",
     "test:account": "node scripts/test-account.mjs",
+    "check:ai": "node scripts/check-ai.mjs",
     "check:launch": "node scripts/check-launch.mjs",
     "test:e2e": "playwright test",
     "test:unit": "esbuild server/validateAnalysisInput.ts --bundle --platform=node --format=esm --outfile=.test-build/validateAnalysisInput.mjs && node --test tests/analysis-validation.test.mjs",

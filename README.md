@@ -17,6 +17,7 @@ Copy `.env.example` to `.env` to configure sign-in and AI.
 | `npm test` | All unit and server tests |
 | `npm run test:e2e` | Browser tests of the demo |
 | `npm run test:account` | Sign-in, limits and account deletion on the production build, with Firebase emulators (needs Java 21 or newer) |
+| `GEMINI_API_KEY=... npm run check:ai` | Sends a sample tender to the real Gemini |
 | `npm run build && NODE_ENV=production npm start` | Production build and server |
 
-To launch it, follow [docs/GO-LIVE.md](docs/GO-LIVE.md).
+To launch it, run one command in Google Cloud Shell: see [docs/GO-LIVE.md](docs/GO-LIVE.md).
