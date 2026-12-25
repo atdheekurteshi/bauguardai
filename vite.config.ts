@@ -6,6 +6,8 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss()],
+    // Keep the server bundle and its source map out of the publicly served folder.
+    build: { outDir: 'dist/public', emptyOutDir: true },
     resolve: {
       alias: {
         '@': path.resolve(process.cwd(), '.'),

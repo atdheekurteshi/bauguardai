@@ -1,0 +1,10 @@
+node_modules
+dist
+.test-build
+test-results
+playwright-report
+.git
+.github
+.env*
+!.env.example
+*.log

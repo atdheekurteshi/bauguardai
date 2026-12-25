@@ -7,22 +7,32 @@ import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
 import { providerFailure } from "./server/providerFailure";
 import { validateAnalysisRequest } from "./server/validateAnalysisRequest";
+import { validateChat, validateClause, validateLetter, validatePricing } from "./server/validateToolRequest";
+import { firebaseDependencies } from "./server/firebase";
+import { missingForLaunch, publicConfig } from "./server/publicConfig";
+import { requestBrake, requestErrors, securityHeaders } from "./server/security";
 
 // Load environment variables
-dotenv.config();
+dotenv.config({quiet: true});
 
-// Production uses no implicit verifier or demo identity. Tests inject the boundary.
+// Without an injected verifier and usage store, every AI route stays closed.
 export function createApp(options:{verifyIdentity?:IdentityVerifier;reserveUsage?:UsageReservation}={}){
 const app = express();
+app.disable('x-powered-by');
+// Cloud Run terminates TLS and adds exactly one proxy hop.
+if (process.env.K_SERVICE || process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
+app.use(securityHeaders(process.env));
+app.get('/health', (_req, res) => { res.json({status: 'ok'}); });
+app.get('/config.json', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json(publicConfig(process.env)); });
+app.use('/api', requestBrake());
 app.use(['/api/analyze','/api/voice-chat','/api/ai'],providerAccess(()=>process.env,options.verifyIdentity,options.reserveUsage));
-const PORT = 3000;
 
 app.use(express.json({ limit: "20mb" }));
 app.use(express.urlencoded({ extended: true, limit: "20mb" }));
 
 // Construct only after a configured-provider check, allowing honest unavailable responses.
 let ai: GoogleGenAI | undefined;
-const getAi = () => ai ??= new GoogleGenAI({apiKey: process.env.GEMINI_API_KEY!,httpOptions:{retryOptions:{attempts:1}}});
+const getAi = () => ai ??= new GoogleGenAI({apiKey: process.env.GEMINI_API_KEY!,httpOptions:{timeout:85_000,retryOptions:{attempts:1}}});
 
 // Prompt schema for construction document analysis
 const documentAnalysisSchema = {
@@ -181,10 +191,10 @@ const documentAnalysisSchema = {
 };
 
 // One explicit application attempt; no automatic model cascade or retry loop.
-async function callGeminiOnce(aiInstance: GoogleGenAI, contents: any[], schema: any) {
+async function callGeminiOnce(aiInstance: GoogleGenAI, contents: any[], schema: any, maxOutputTokens = 8192) {
   const response = await aiInstance.models.generateContent({
-    model: "gemini-3.6-flash", contents,
-    config: {maxOutputTokens:8192,responseMimeType:"application/json",responseSchema:schema}
+    model: process.env.GEMINI_MODEL?.trim() || "gemini-3.6-flash", contents,
+    config: {maxOutputTokens,responseMimeType:"application/json",responseSchema:schema}
   });
   const reason=response.candidates?.[0]?.finishReason;if(reason&&reason!=='STOP')throw new Error('Incomplete provider output');
   if (!response?.text) throw new Error("Empty provider response");
@@ -244,7 +254,7 @@ const voiceChatSchema = {
 };
 
 // API Endpoint for conversational Voice & Chat Assistant
-app.post("/api/voice-chat", async (req, res) => {
+app.post("/api/voice-chat", validateChat, async (req, res) => {
   const { history, customText, companyType, viennaDistrict } = req.body;
 
   if (!process.env.GEMINI_API_KEY?.trim()) return providerFailure(res);
@@ -284,8 +294,8 @@ Return your answer in raw JSON matching the schema. Do not enclose in markdown b
     if (!textResult) throw new Error("Empty response from AI voice engine.");
     const parsed = JSON.parse(textResult.trim());
     return res.json(parsed);
-  } catch {
-    return providerFailure(res);
+  } catch (error) {
+    return providerFailure(res, error);
   }
 });
 
@@ -353,7 +363,7 @@ Return your answer strictly matching the structured JSON format specified. Do no
     // Add prompt instructions
     contents.push(prompt);
 
-    const response = await callGeminiOnce(getAi(), contents, documentAnalysisSchema);
+    const response = await callGeminiOnce(getAi(), contents, documentAnalysisSchema, 32768);
 
     const textResult = response.text;
     if (!textResult) {
@@ -363,8 +373,8 @@ Return your answer strictly matching the structured JSON format specified. Do no
     // Attempt parsing to make sure we return clean JSON
     const parsedData = JSON.parse(textResult.trim());
     return res.json(parsedData);
-  } catch {
-    return providerFailure(res);
+  } catch (error) {
+    return providerFailure(res, error);
   }
 });
 
@@ -389,7 +399,7 @@ const clauseOptimizerSchema = {
   required: ["originalText", "optimizedClause", "austrianNormReference", "keyImprovements", "financialProtectionScore"]
 };
 
-app.post("/api/ai/optimize-clause", async (req, res) => {
+app.post("/api/ai/optimize-clause", validateClause, async (req, res) => {
   const { clauseText, targetNorm, companyType } = req.body;
   if (!clauseText) {
     return res.status(400).json({ error: "Bitte übergeben Sie einen Klausel-Text zur Optimierung." });
@@ -412,8 +422,8 @@ Antworten Sie strictly im JSON-Format gemäß Schema.`;
     const response = await callGeminiOnce(getAi(), [prompt], clauseOptimizerSchema);
     const parsed = JSON.parse(response.text.trim());
     return res.json(parsed);
-  } catch {
-    return providerFailure(res);
+  } catch (error) {
+    return providerFailure(res, error);
   }
 });
 
@@ -441,7 +451,7 @@ const priceBenchmarkSchema = {
   required: ["positionName", "recommendedUnitPrice", "unit", "priceRange", "costBreakdown", "austrianNormNotes", "estimatorAdvice"]
 };
 
-app.post("/api/ai/benchmark-pricing", async (req, res) => {
+app.post("/api/ai/benchmark-pricing", validatePricing, async (req, res) => {
   const { positionName, viennaDistrict, companyType } = req.body;
   if (!positionName) {
     return res.status(400).json({ error: "Bitte geben Sie eine Position für das Pricing-Benchmarking an." });
@@ -461,8 +471,8 @@ Antworten Sie strictly im JSON-Format gemäß Schema.`;
     const response = await callGeminiOnce(getAi(), [prompt], priceBenchmarkSchema);
     const parsed = JSON.parse(response.text.trim());
     return res.json(parsed);
-  } catch {
-    return providerFailure(res);
+  } catch (error) {
+    return providerFailure(res, error);
   }
 });
 
@@ -480,7 +490,7 @@ const generateLetterSchema = {
   required: ["letterTitle", "subject", "salutation", "bodyParagraphs", "normParagraphs", "closing"]
 };
 
-app.post("/api/ai/generate-letter", async (req, res) => {
+app.post("/api/ai/generate-letter", validateLetter, async (req, res) => {
   const { letterType, context, documentName, companyName, viennaDistrict } = req.body;
   if (!context && !letterType) {
     return res.status(400).json({ error: "Bitte geben Sie einen Grund oder Typ für das Schreiben an." });
@@ -504,43 +514,45 @@ Antworten Sie strictly im JSON-Format gemäß Schema.`;
     const response = await callGeminiOnce(getAi(), [prompt], generateLetterSchema);
     const parsed = JSON.parse(response.text.trim());
     return res.json(parsed);
-  } catch {
-    return providerFailure(res);
+  } catch (error) {
+    return providerFailure(res, error);
   }
 });
 
+app.use('/api', (_req, res) => { res.status(404).json({code: 'NOT_FOUND', error: 'Unbekannter Dienst.'}); });
+app.use(requestErrors);
+
 return app;
 }
-const app=createApp();
-const PORT=3000;
+const app = createApp(firebaseDependencies(process.env));
+const PORT = Number(process.env.PORT) || 3000;
 
-// Configure Vite middleware or static files serving
-async function setupVite() {
-  const distPath = path.join(process.cwd(), "dist");
-  const isProd = process.env.NODE_ENV === "production" && fs.existsSync(path.join(distPath, "index.html"));
-
-  if (!isProd) {
-    console.log("Starting in DEVELOPMENT mode (Vite middleware enabled)...");
-    const { createServer: createViteServer } = await import("vite");
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: "spa",
+// Development uses Vite's middleware. Production only ever serves the finished build.
+async function start() {
+  if (process.env.NODE_ENV === "production") {
+    const publicPath = path.join(process.cwd(), "dist", "public");
+    if (!fs.existsSync(path.join(publicPath, "index.html"))) throw new Error("dist/public is missing. Run npm run build first.");
+    const missing = missingForLaunch(process.env);
+    if (missing.length) console.warn(JSON.stringify({severity: "WARNING", message: "not_ready_for_launch", missing}));
+    app.use("/assets", express.static(path.join(publicPath, "assets"), {immutable: true, maxAge: "1y", fallthrough: false}));
+    app.use(express.static(publicPath, {setHeaders: res => res.setHeader("Cache-Control", "no-cache")}));
+    app.get("*", (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache");
+      res.sendFile(path.join(publicPath, "index.html"));
     });
-    app.use(vite.middlewares);
   } else {
-    console.log("Starting in PRODUCTION mode (Serving static build)...");
-    app.use(express.static(distPath));
-    app.get("*", (req, res) => {
-      res.sendFile(path.join(distPath, "index.html"));
-    });
+    const { createServer: createViteServer } = await import("vite");
+    const vite = await createViteServer({ server: { middlewareMode: true }, appType: "spa" });
+    app.use(vite.middlewares);
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Server running on http://localhost:${PORT}`);
-  });
+  const server = app.listen(PORT, "0.0.0.0", () => console.log(`Server running on http://localhost:${PORT}`));
+  // Let running analyses finish when the platform replaces this instance.
+  process.once("SIGTERM", () => { server.close(() => process.exit(0)); });
 }
 
 export { app };
-if (process.env.NODE_ENV !== "test") setupVite().catch((err) => {
+if (process.env.NODE_ENV !== "test") start().catch((err) => {
   console.error("Failed to start server:", err);
+  process.exit(1);
 });

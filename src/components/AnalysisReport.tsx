@@ -1,6 +1,7 @@
+import {apiFetch} from '../lib/apiFetch';
 import {createReportToolAttempts} from '../lib/reportToolAttempt';
 import {createReportClipboardGate,createReportCopies,downloadReport,TXT_HANDOFF,requestReportPrint} from '../lib/reportActions';
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { 
   ArrowLeft, 
   Download, 
@@ -69,7 +70,9 @@ export default function AnalysisReport({ report, onBack, clipboardGate }: Analys
   const sourceRef=useRef(report);sourceRef.current=report;
   const mounted=useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-  const controls=useRef<object|null>(null),renderedControls={};controls.current=renderedControls;
+  const controls=useRef<object|null>(null),renderedControls={};
+  // Claim ownership on commit: a render that React discards must not disown the visible controls.
+  useLayoutEffect(()=>{controls.current=renderedControls;});
   const ownsControls=()=>mounted.current&&sourceRef.current===report&&controls.current===renderedControls;
   const renderedLetter=tools.current.signal('letter'),renderedChat=tools.current.signal('chat');
 
@@ -83,7 +86,7 @@ export default function AnalysisReport({ report, onBack, clipboardGate }: Analys
       const generated=await requestAi('/api/ai/generate-letter',{
         letterType:type,context:`Dokument: ${report.documentName}\n${report.executiveSummary}\n${report.contractualRisks.map(r=>r.description).join('; ')}`,
         documentName:report.documentName,companyName:report.companyType,viennaDistrict:report.viennaDistrict
-      },letterResult,fetch,attempt.signal);
+      },letterResult,apiFetch,attempt.signal);
       if(current()){resetCopyFeedback();setCustomGeneratedLetter(generated);}
     }catch(error){if(current())setLetterError((error as Error).message);}
     finally{if(attempt.finish()&&sourceRef.current===source)setIsGeneratingLetter(false);}
@@ -93,7 +96,7 @@ export default function AnalysisReport({ report, onBack, clipboardGate }: Analys
     const current=()=>attempt.current()&&sourceRef.current===source;
     const q=queryText.trim();setIsAiLoading(true);setChatError(null);
     try {
-      const data=await requestAi('/api/voice-chat',{history:[{role:'user',text:q}],customText:report.executiveSummary,companyType:report.companyType,viennaDistrict:report.viennaDistrict},chatResult,fetch,attempt.signal);
+      const data=await requestAi('/api/voice-chat',{history:[{role:'user',text:q}],customText:report.executiveSummary,companyType:report.companyType,viennaDistrict:report.viennaDistrict},chatResult,apiFetch,attempt.signal);
       if(current()){setReportAiHistory(prev=>[...prev,{q,a:data.replyText}]);setReportAiQuery(prev=>prev.trim()===q?'':prev);}
     }catch(error){if(current())setChatError((error as Error).message);}
     finally{if(attempt.finish()&&sourceRef.current===source)setIsAiLoading(false);}

@@ -18,7 +18,7 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}]) {
    });
    await page.goto(process.env.BAUGUARD_UI_URL || 'http://127.0.0.1:4173');
    await page.getByRole('button',{name:viewport.width<768?'Verlauf':'Mein Verlauf',exact:true}).click();
-   await page.getByRole('heading',{name:'Prüfung.pdf',exact:true}).click();
+   await page.getByRole('button',{name:'Bericht öffnen: Prüfung.pdf',exact:true}).click();
    const generate=page.getByRole('button',{name:'Bedenkenanmeldung § 6.5',exact:true});await generate.click();
    await expect(page.getByRole('alert')).toContainText('kein Ergebnis');await expect(page.getByText('Fixture generated body',{exact:true})).toHaveCount(0);
    expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('bauAnalyseHistory')!)[0].executiveSummary)).toBe(report.executiveSummary);

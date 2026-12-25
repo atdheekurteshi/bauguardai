@@ -7,48 +7,51 @@ interface PricingPageProps {
   currentPlan?: "Free" | "Starter" | "Professional";
 }
 
-export default function PricingPage({ onBack, onSelectPlan, currentPlan = "Free" }: PricingPageProps) {
+export default function PricingPage({ onBack, onSelectPlan, currentPlan }: PricingPageProps) {
+  // Paid plans cannot be bought yet: there is no payment provider and no plan check on the server.
   const plans = [
     {
-      name: "Free Trial",
+      id: "Free" as const,
+      name: "Kostenlos",
       price: "0",
-      description: "1 Tag kostenloser Vollzugriff auf alle Funktionen.",
+      description: "Alle Funktionen mit täglichem Limit.",
       features: [
-        "24 Stunden unbegrenzt Verträge prüfen",
-        "Vollständige Risikoanalyse & ÖNORM-Check",
-        "KI-Sprachassistent & Bericht-Assistent inklusive",
+        "Risikoanalyse mit ÖNORM-Hinweisen",
+        "Klausel-Optimierer, Richtpreise und Textassistent",
+        "Bericht als TXT oder über den Druckdialog als PDF",
         "Keine Kreditkarte erforderlich"
       ],
-      cta: "1 Tag kostenlos testen",
-      popular: false,
-      trialBadge: "24h Gratis"
-    },
-    {
-      name: "Starter",
-      price: "149",
-      description: "Für kleine Betriebe (Maler, Trockenbau, etc.).",
-      features: [
-        "Bis zu 8 Prüfungen pro Monat",
-        "Komplette Risikoanalyse",
-        "Erkennung unterkalkulierter Preise",
-        "Fragenkatalog für Verhandlungen",
-        "PDF Downloads"
-      ],
-      cta: "Starter wählen",
+      cta: "Kostenlos starten",
+      available: true,
       popular: true
     },
     {
+      id: "Starter" as const,
+      name: "Starter",
+      price: "149",
+      description: "Geplant für kleine Betriebe (Maler, Trockenbau, etc.).",
+      features: [
+        "Höheres Prüfkontingent",
+        "Komplette Risikoanalyse",
+        "Fragenkatalog für Verhandlungen"
+      ],
+      cta: "Noch nicht buchbar",
+      available: false,
+      popular: false
+    },
+    {
+      id: "Professional" as const,
       name: "Professional",
       price: "299",
-      description: "Für größere Betriebe und Baumeister.",
+      description: "Geplant für größere Betriebe und Baumeister.",
       features: [
-        "Unbegrenzte Prüfungen",
+        "Größtes Prüfkontingent",
         "Volle Detailprüfung auf Vertragsstrafen",
-        "Wöchentlicher Report über Marktpreise",
-        "Priorisierter Support",
-        "Unbegrenzte Historie"
+        "Priorisierter Support"
       ],
-      cta: "Professional wählen",
+      cta: "Noch nicht buchbar",
+      available: false,
+      popular: false
     }
   ];
 
@@ -68,32 +71,23 @@ export default function PricingPage({ onBack, onSelectPlan, currentPlan = "Free"
             Einfache, klare Preise
           </h1>
           <p className="text-zinc-500 text-lg">
-            Schütze deine Marge vor teuren Überraschungen. Amortisiert sich meist schon beim ersten gefundenen Fehler.
+            Schütze deine Marge vor teuren Überraschungen. Derzeit ist RiskBau kostenlos nutzbar. Bezahlte Tarife folgen.
           </p>
         </div>
 
         <div className="grid md:grid-cols-3 gap-8 items-stretch">
           {plans.map((p) => {
-            const isCurrent = currentPlan === p.name;
+            const isCurrent = currentPlan === p.id;
+            const disabled = isCurrent || !p.available;
             return (
               <div
-                key={p.name}
+                key={p.id}
                 className={`flex flex-col p-8 rounded-3xl transition-all ${
                   p.popular
                     ? "bg-zinc-900 text-white shadow-xl shadow-zinc-900/10 scale-105"
                     : "bg-white border border-zinc-200 shadow-sm"
                 }`}
               >
-                {p.popular && (
-                  <div className="bg-blue-600 text-white text-xs font-bold uppercase tracking-wider py-1 px-3 rounded-full self-start mb-6">
-                    Am beliebtesten
-                  </div>
-                )}
-                {p.trialBadge && (
-                  <div className="bg-emerald-600 text-white text-xs font-bold uppercase tracking-wider py-1 px-3 rounded-full self-start mb-6">
-                    {p.trialBadge}
-                  </div>
-                )}
                 
                 <div className="mb-6">
                   <h3 className={`text-2xl font-semibold mb-2 ${p.popular ? "text-white" : "text-zinc-900"}`}>{p.name}</h3>
@@ -116,10 +110,10 @@ export default function PricingPage({ onBack, onSelectPlan, currentPlan = "Free"
                 </div>
 
                 <button
-                  onClick={() => onSelectPlan(p.name as any)}
-                  disabled={isCurrent}
+                  onClick={() => onSelectPlan(p.id)}
+                  disabled={disabled}
                   className={`w-full py-4 rounded-xl font-medium transition-all ${
-                    isCurrent
+                    disabled
                       ? p.popular ? "bg-white/10 text-white/50 cursor-not-allowed" : "bg-zinc-100 text-zinc-400 cursor-not-allowed"
                       : p.popular
                       ? "bg-white text-zinc-900 hover:bg-zinc-100"

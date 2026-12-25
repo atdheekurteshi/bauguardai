@@ -1,5 +1,10 @@
 import type {AnalysisResult} from '../types';
 export const HISTORY_KEY = 'bauAnalyseHistory';
+/** Each account gets its own history. The demo's shared history is never shown to an account. */
+export function accountHistoryKey(uid: string | null) {
+  if (!uid) throw new Error('Kein angemeldetes Konto.');
+  return `${HISTORY_KEY}.account.${uid}`;
+}
 const object = (v: unknown): Record<string, any> => {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new Error('Ungültiger Bericht.');
   return v;
@@ -48,16 +53,16 @@ export function recoverReport(items:AnalysisResult[],pending:AnalysisResult){
   if(existing){if(JSON.stringify(existing)!==JSON.stringify(pending))throw Error('Gespeicherter Bericht wurde geändert. Wiederherstellung überschreibt ihn nicht.');return items;}
   const next=[pending,...items];validateHistory(next);return next;
 }
-export function createReportHistory(storage: Storage) {
+export function createReportHistory(storage: Storage, key = HISTORY_KEY) {
   let baseline: string | null = null,ready=false;
   return {
-    load() { ready=false;baseline=storage.getItem(HISTORY_KEY);const items=validateHistory(JSON.parse(baseline ?? '[]'));ready=true;return items; },
+    load() { ready=false;baseline=storage.getItem(key);const items=validateHistory(JSON.parse(baseline ?? '[]'));ready=true;return items; },
     save(items: AnalysisResult[]) {
       if(!ready)throw new Error('Verlauf zuerst neu laden.');validateHistory(items);
       try {
-        if(storage.getItem(HISTORY_KEY)!==baseline)throw new Error('Verlauf wurde in einem anderen Fenster geändert.');
-        const next=JSON.stringify(items);storage.setItem(HISTORY_KEY,next);
-        if(storage.getItem(HISTORY_KEY)!==next)throw new Error('Speichern des Verlaufs nicht bestätigt. Bitte neu laden.');baseline=next;
+        if(storage.getItem(key)!==baseline)throw new Error('Verlauf wurde in einem anderen Fenster geändert.');
+        const next=JSON.stringify(items);storage.setItem(key,next);
+        if(storage.getItem(key)!==next)throw new Error('Speichern des Verlaufs nicht bestätigt. Bitte neu laden.');baseline=next;
       } catch(error){ready=false;throw error;}
       return items;
     }

@@ -1,8 +1,9 @@
+import {apiFetch} from '../lib/apiFetch';
 import {createDocumentReader,documentText,MAX_TEXT_CHARS} from '../lib/documentIntake';
 import {createReportToolAttempts} from '../lib/reportToolAttempt';
 import {createReportCopies,createReportClipboardGate} from '../lib/reportActions';
 import {ReportHistoryList,restoreReportFocus} from './ReportHistoryList';
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
   FileSearch, 
@@ -44,6 +45,8 @@ export type DocumentDraft = {
 
 interface DashboardProps {
   user: User;
+  /** True for a verified account, false for the local demo. */
+  signedIn?: boolean;
   clipboardGate?:ReturnType<typeof createReportClipboardGate>;
   analysisPending: boolean;
   onLogout: () => void;
@@ -61,7 +64,7 @@ interface DashboardProps {
 }
 
 export default function Dashboard({ 
-  user, analysisPending, clipboardGate,
+  user, signedIn = false, analysisPending, clipboardGate,
   onLogout, 
   onSelectReport, 
   onAnalyzeStart, onCancelAnalysis=()=>false,
@@ -118,7 +121,9 @@ export default function Dashboard({
   const analysisView=useRef(true),analysisAttempt=useRef<symbol|null>(null);
   const toolView = useRef<object | null>(null);
   const renderedToolView = {};
-  toolView.current = renderedToolView;
+  // Claim ownership on commit, not during render: React may run a render and discard it,
+  // which would leave the visible controls without an owner and silently ignore every click.
+  useLayoutEffect(()=>{toolView.current = renderedToolView;});
   const ownsToolView = () => analysisView.current && toolView.current === renderedToolView;
   const editToolInput = (setValue: (value: string) => void, current: string, next: string) => {
     if (next === current) return;
@@ -129,7 +134,7 @@ export default function Dashboard({
   const documentView=useRef<object|null>(null),documentRevision=useRef(0);
   const renderedDocument={},reviewedRevision=documentRevision.current;
   const renderedAttempt=analysisAttempt.current;
-  documentView.current=renderedDocument;
+  useLayoutEffect(()=>{documentView.current=renderedDocument;});
   const ownsDocumentView=()=>analysisView.current&&activeTab==='check'&&documentView.current===renderedDocument;
   const canEditDocument=()=>ownsDocumentView()&&analysisAttempt.current===null&&!analysisPending;
   const ownsReviewedInput=()=>canEditDocument()&&documentRevision.current===reviewedRevision;
@@ -233,14 +238,14 @@ export default function Dashboard({
   const handleOptimizeClause = async () => {
     if(!clauseInputText.trim())return;const attempt=beginDisplayedTool('clause');if(!attempt)return;const source=scopes.clause;const current=()=>attempt.current()&&scopesRef.current.clause===source;
     setIsClauseLoading(true);setClauseError(null);
-    try{const result=await requestAi('/api/ai/optimize-clause',{clauseText:clauseInputText,targetNorm,companyType:user.companyType},clauseResult,fetch,attempt.signal);if(current()){clearCopy();clauseOutputScope.current=clauseContext;setClauseOptimizedResult(result);}}
+    try{const result=await requestAi('/api/ai/optimize-clause',{clauseText:clauseInputText,targetNorm,companyType:user.companyType},clauseResult,apiFetch,attempt.signal);if(current()){clearCopy();clauseOutputScope.current=clauseContext;setClauseOptimizedResult(result);}}
     catch(error){if(current())setClauseError((error as Error).message);}
     finally{if(attempt.finish()&&scopesRef.current.clause===source)setIsClauseLoading(false);}
   };
   const handleBenchmarkPricing = async () => {
     if(!pricingPosInput.trim())return;const attempt=beginDisplayedTool('price');if(!attempt)return;const source=scopes.price;const current=()=>attempt.current()&&scopesRef.current.price===source;
     setIsPricingLoading(true);setPriceError(null);
-    try{const result=await requestAi('/api/ai/benchmark-pricing',{positionName:pricingPosInput,viennaDistrict:pricingDistrict,companyType:user.companyType},priceResult,fetch,attempt.signal);if(current()){priceOutputScope.current=priceContext;setPriceBenchmarkResult(result);}}
+    try{const result=await requestAi('/api/ai/benchmark-pricing',{positionName:pricingPosInput,viennaDistrict:pricingDistrict,companyType:user.companyType},priceResult,apiFetch,attempt.signal);if(current()){priceOutputScope.current=priceContext;setPriceBenchmarkResult(result);}}
     catch(error){if(current())setPriceError((error as Error).message);}
     finally{if(attempt.finish()&&scopesRef.current.price===source)setIsPricingLoading(false);}
   };
@@ -263,7 +268,7 @@ export default function Dashboard({
   const handleAskVoice = async (queryText:string) => {
     if(!queryText.trim())return;const attempt=beginDisplayedTool('chat');if(!attempt)return;const source=scopes.chat;const current=()=>attempt.current()&&scopesRef.current.chat===source;
     const q=queryText.trim();setVoiceLoading(true);setVoiceError(null);
-    try{const data=await requestAi('/api/voice-chat',{history:[{role:'user',text:q}],customText,companyType:user.companyType,viennaDistrict:pricingDistrict},chatResult,fetch,attempt.signal);if(current()){chatOutputScope.current=chatContext;setVoiceAnswers(prev=>[...prev,{q,a:data.replyText}]);setVoiceQuery(prev=>prev.trim()===q?'':prev);}}
+    try{const data=await requestAi('/api/voice-chat',{history:[{role:'user',text:q}],customText,companyType:user.companyType,viennaDistrict:pricingDistrict},chatResult,apiFetch,attempt.signal);if(current()){chatOutputScope.current=chatContext;setVoiceAnswers(prev=>[...prev,{q,a:data.replyText}]);setVoiceQuery(prev=>prev.trim()===q?'':prev);}}
     catch(error){if(current())setVoiceError((error as Error).message);}
     finally{if(attempt.finish()&&scopesRef.current.chat===source)setVoiceLoading(false);}
   };
@@ -379,19 +384,6 @@ export default function Dashboard({
             <div>
               <h1 className="font-semibold text-lg leading-none">RiskBau</h1>
               <span className="text-sm text-zinc-500">Für {user.companyName}</span>
-            </div>
-          </div>
-
-          {/* Demographic Profile Verification Badge in Sidebar */}
-          <div className="mb-6 p-3 bg-zinc-50 border border-zinc-200/80 rounded-2xl flex items-center gap-3">
-            <img 
-              src="https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=150&q=80" 
-              alt="Profilbild von DI Markus Hofer – Baumeister & Bauingenieur" 
-              className="w-10 h-10 rounded-full object-cover border-2 border-white shadow-xs shrink-0"
-            />
-            <div className="text-xs overflow-hidden">
-              <p className="font-semibold text-zinc-900 truncate">DI Markus Hofer</p>
-              <p className="text-zinc-500 truncate">Baumeister & Bauingenieur (Wien)</p>
             </div>
           </div>
 
@@ -529,7 +521,9 @@ export default function Dashboard({
                       
                       <div className="mt-6 flex items-center gap-2 text-sm text-zinc-500 bg-white px-4 py-2 rounded-full shadow-sm border border-zinc-100">
                         <Info className="w-4 h-4 text-blue-500" />
-                        <span>Datei wird zuerst lokal gelesen. Analyse ist separat. Der Demo-Verlauf ist geteilt; automatische Löschung ist nicht bestätigt.</span>
+                        <span>{signedIn
+                          ? "Erst beim Start der Analyse wird dein Dokument an den KI-Dienst Google Gemini übermittelt. Der Bericht wird in diesem Browser gespeichert."
+                          : "Datei wird zuerst lokal gelesen. Analyse ist separat. Der Demo-Verlauf ist geteilt; automatische Löschung ist nicht bestätigt."}</span>
                       </div>
                     </div>
                   )}
