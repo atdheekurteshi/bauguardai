@@ -209,13 +209,13 @@ const optionalTools = [
   cancel:'Klauselanfrage abbrechen', submitted:body=>body.clauseText},
  {tab:'Wiener Richtpreise', placeholder:/^z.B. Erdaushub/, start:'Wiener Richtpreis berechnen',
   cancel:'Preisanfrage abbrechen', submitted:body=>body.positionName},
- {tab:'Sprachassistent', placeholder:/^Frage eintippen/, start:'Senden',
+ {tab:'Textassistent', placeholder:/^Frage eintippen/, start:'Senden',
   cancel:'Chat-Anfrage abbrechen', submitted:body=>body.history[0].text},
 ];
 function openOptionalTool(h, tool) {
  h.button(tool.tab).onClick();
  h.render();
- if (tool.tab === 'Sprachassistent') {
+ if (tool.tab === 'Textassistent') {
   h.button('Textassistent öffnen').onClick();
   h.render();
  }
@@ -305,7 +305,7 @@ test('closing text assistant cancels its pending request and keeps the question 
  const h = fixture();
  const pending = [];
  try {
-  const tool = optionalTools.find(item=>item.tab === 'Sprachassistent');
+  const tool = optionalTools.find(item=>item.tab === 'Textassistent');
   const input = openOptionalTool(h, tool);
   const firstSend = h.button(tool.start).onClick;
   pending.push(firstSend());

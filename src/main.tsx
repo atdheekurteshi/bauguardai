@@ -1,5 +1,6 @@
 import {StrictMode, type ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
+import {MotionConfig} from 'motion/react';
 import type {PublicConfig} from '../server/publicConfig';
 import App from './App.tsx';
 import LegalPage, {legalKind} from './components/LegalPage';
@@ -7,7 +8,7 @@ import {setTokenSource} from './lib/apiFetch';
 import './index.css';
 
 const root = createRoot(document.getElementById('root')!);
-const show = (content: ReactNode) => root.render(<StrictMode>{content}</StrictMode>);
+const show = (content: ReactNode) => root.render(<StrictMode><MotionConfig reducedMotion="user">{content}</MotionConfig></StrictMode>);
 
 async function start() {
   const response = await fetch('/config.json', {signal: AbortSignal.timeout(15_000)});

@@ -2,7 +2,7 @@ import React, {useState, type FormEvent} from 'react';
 import {accountError, type Account} from '../lib/account';
 
 /** Legal links on every screen, plus account deletion for signed-in people. */
-export default function SiteFooter({account, onDeleted}: {account: Account | null; onDeleted: (uid: string) => void}) {
+export default function SiteFooter({account, onDeleted, bottomNav = false}: {account: Account | null; bottomNav?: boolean; onDeleted: (uid: string) => void}) {
   const user = account?.current();
   const [open, setOpen] = useState(false), [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
@@ -15,7 +15,7 @@ export default function SiteFooter({account, onDeleted}: {account: Account | nul
     finally { setBusy(false); setPassword(''); }
   };
   return (
-    <footer className="border-t border-zinc-200 bg-white px-6 pt-6 pb-28 text-center text-sm text-zinc-600 md:pb-6 print:hidden">
+    <footer className={`border-t border-zinc-200 bg-white px-6 pt-6 text-center text-sm text-zinc-600 md:pb-6 print:hidden ${bottomNav ? "pb-[calc(6rem+env(safe-area-inset-bottom))]" : "pb-[calc(1.5rem+env(safe-area-inset-bottom))]"}`}>
       <p>KI-Ergebnisse werden automatisch erstellt und ersetzen keine Rechts- oder Fachberatung.</p>
       <nav aria-label="Rechtliches" className="mt-2 flex flex-wrap justify-center gap-x-6">
         <a className="inline-flex min-h-[44px] items-center underline" href="/impressum" target="_blank" rel="noopener">Impressum</a>

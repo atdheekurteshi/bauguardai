@@ -26,9 +26,9 @@ for (const viewport of [{width:1280,height:900}, {width:390,height:844}]) {
    });
    try {
     await page.goto(process.env.BAUGUARD_UI_URL || 'http://127.0.0.1:4175');
-    await page.getByRole('button', {name:viewport.width < 768 ? 'Sprache' : 'Sprachassistent',exact:true}).click();
+    await page.getByRole('button', {name:viewport.width < 768 ? 'Assistent' : 'Textassistent',exact:true}).click();
     await page.getByRole('button', {name:'Textassistent öffnen',exact:true}).click();
-    const question = page.getByPlaceholder('Frage eintippen oder einsprechen...');
+    const question = page.getByPlaceholder('Frage eintippen...');
     await question.fill('First fixture question');
     await question.press('Enter');
     await expect.poll(()=>questions.length).toBe(1);
