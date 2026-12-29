@@ -1,119 +1,97 @@
 ---
 version: alpha
 name: RiskBau
-description: A construction document corrected in red pencil.
+description: A calm, light workspace with blue actions and colour-coded risks.
 colors:
-  primary: "#1b1d1a"
-  secondary: "#575b54"
-  tertiary: "#b3261e"
-  neutral: "#eceee9"
+  primary: "#155dfc"
+  secondary: "#52525c"
+  tertiary: "#c10007"
+  neutral: "#fafafa"
   surface: "#ffffff"
+  ink: "#18181b"
   on-primary: "#ffffff"
-  line: "#cfd2ca"
-  edge: "#858a80"
-  error-wash: "#fbeceb"
-  on-error-wash: "#7d1812"
+  line: "#e4e4e7"
+  risk-high: "#fef2f2"
+  risk-medium: "#fffbeb"
+  on-risk-medium: "#973c00"
 typography:
   h1:
-    fontFamily: Archivo Variable
-    fontSize: 2.25rem
+    fontFamily: Inter Variable
+    fontSize: 30px
     fontWeight: 700
-    lineHeight: 1.15
   h2:
-    fontFamily: Archivo Variable
-    fontSize: 1.5rem
-    fontWeight: 700
-    lineHeight: 1.15
+    fontFamily: Inter Variable
+    fontSize: 20px
+    fontWeight: 600
   body:
-    fontFamily: Source Sans 3 Variable
-    fontSize: 17px
+    fontFamily: Inter Variable
+    fontSize: 16px
     fontWeight: 400
     lineHeight: 1.5
-  mark:
-    fontFamily: Source Sans 3 Variable
-    fontSize: 15px
-    fontWeight: 600
 rounded:
-  sm: 2px
-  md: 4px
+  md: 12px
+  lg: 16px
+  xl: 24px
 spacing:
   sm: 8px
   md: 16px
   lg: 24px
-  xl: 40px
 components:
   page:
     backgroundColor: "{colors.neutral}"
-    textColor: "{colors.primary}"
+    textColor: "{colors.ink}"
     typography: "{typography.body}"
-  page-note:
-    backgroundColor: "{colors.neutral}"
-    textColor: "{colors.secondary}"
-  rule:
-    backgroundColor: "{colors.line}"
-    height: 1px
-  field:
+  card:
     backgroundColor: "{colors.surface}"
-    textColor: "{colors.primary}"
-    rounded: "{rounded.md}"
-    height: 48px
-  field-border:
-    backgroundColor: "{colors.edge}"
+    textColor: "{colors.secondary}"
+    rounded: "{rounded.xl}"
+    padding: 24px
+  card-border:
+    backgroundColor: "{colors.line}"
   button-main:
     backgroundColor: "{colors.primary}"
     textColor: "{colors.on-primary}"
-    rounded: "{rounded.md}"
+    rounded: "{rounded.lg}"
     height: 48px
-  mark-high:
-    backgroundColor: "{colors.tertiary}"
-    textColor: "{colors.on-primary}"
-    typography: "{typography.mark}"
-    rounded: "{rounded.sm}"
-  notice-error:
-    backgroundColor: "{colors.error-wash}"
-    textColor: "{colors.on-error-wash}"
+  risk-high:
+    backgroundColor: "{colors.risk-high}"
+    textColor: "{colors.tertiary}"
+    rounded: "{rounded.md}"
+  risk-medium:
+    backgroundColor: "{colors.risk-medium}"
+    textColor: "{colors.on-risk-medium}"
+    rounded: "{rounded.md}"
 ---
 
 # RiskBau design rules
 
-Read this before changing a screen. The values live in `src/index.css`; change both together.
+Read this before changing a screen or its text.
 
 ## Overview
 
-RiskBau reads a building contract the way an experienced site manager does: with a red pencil. The interface looks like the document being checked, on paper, in ink, with rules between the entries. Users are owners and estimators of small Viennese building firms, often on a phone on site.
+RiskBau checks building contracts for small Viennese firms, often on a phone on site. The look is light and calm: white cards on a pale grey page, blue for actions, and colour where a risk needs attention. The text is what keeps it from sounding generic, so the wording rules below matter most.
 
 ## Colors
 
-- **Primary (ink)** is for text and for the main action.
-- **Tertiary (pencil red)** only marks a problem in a contract, an error, or a permanent deletion. Never use it for decoration, links or main buttons.
-- **Neutral** is the page, **surface** is the paper on it.
-- **Line** separates entries, **edge** outlines things you can press or fill in.
-- No other hues. No gradients.
+- **Primary** blue is for actions and the active tab.
+- Red, orange, amber and purple mark the four kinds of finding in a report (risks, low prices, missing positions, hidden costs). Always pair the colour with a word.
 
 ## Typography
 
-Headings use Archivo, slightly condensed (`font-stretch: 86%`). Everything else uses Source Sans 3 at 17px. Text is never smaller than 15px, except the labels in the phone's bottom bar (13px). No capitals for emphasis and no letter-spacing. Lines of prose stay below 42rem.
+Inter throughout. Headings go from h1 to h3 without skipping a level.
 
 ## Layout
 
-Lists are separated by rules, not placed in cards. Text is aligned left. One column on phones; no sideways scrolling from 320px up. Everything you can press is at least 44px high.
-
-## Elevation & Depth
-
-None. No shadows, blur or glass.
+One column on phones, no sideways scrolling from 320px up. Everything you can press is at least 44px high on touch devices.
 
 ## Shapes
 
-Corners are 2px on marks and 4px on buttons and fields. No pills and no circles behind icons.
+Cards have 24px corners, buttons and fields 12 to 16px.
 
 ## Components
 
-- One main button (`.btn-main`) per view; the rest are `.btn` or `.btn-text`.
-- Severity is shown by shape as well as colour: high is filled, medium is outlined in red, low is outlined in grey (`RiskMark`).
 - An empty screen says why it is empty and offers one next step.
 - An error appears next to the button that caused it and says what to do.
-- Icons appear only in the phone's bottom bar, on "Zurück" and on the camera button.
-- Motion: a button moves 1px when pressed. Pages, tabs and lists do not animate.
 
 ## Do's and Don'ts
 
@@ -121,5 +99,6 @@ Corners are 2px on marks and 4px on buttons and fields. No pills and no circles 
 - Do label a button with what it does and use the same words for the same thing everywhere.
 - Do say that a KI writes the reports and that prices are estimates.
 - Don't put "AI", "smart" or "Assistent" in names. Name the task: "Klausel umformulieren".
-- Don't use slogans, emoji, sparkle icons, or a small label above a heading.
+- Don't use slogans, emoji or sparkle icons.
+- Don't use em dashes in interface text.
 - Don't invent customers, quotes, numbers, certificates or guarantees. An invented example is labelled as one.

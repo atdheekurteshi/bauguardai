@@ -1,105 +1,31 @@
-@import "@fontsource-variable/archivo/wdth.css";
-@import "@fontsource-variable/source-sans-3";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
 @import "tailwindcss";
 
-/* The reasons behind these values are in DESIGN.md. Change both together. */
 @theme {
-  --font-sans: "Source Sans 3 Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Archivo Variable", "Arial Narrow", ui-sans-serif, sans-serif;
-
-  --color-ink: #1b1d1a;
-  --color-soft: #575b54;
-  --color-line: #cfd2ca;
-  --color-edge: #858a80;
-  --color-ground: #eceee9;
-  --color-paper: #ffffff;
-  --color-pencil: #b3261e;
-  --color-pencil-wash: #fbeceb;
-
-  --radius-sm: 2px;
-  --radius-md: 4px;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, monospace;
 }
 
+/* Custom global overrides for premium presentation */
 body {
   font-family: var(--font-sans);
-  font-size: 17px;
-  line-height: 1.5;
-  color: var(--color-ink);
-  background-color: var(--color-ground);
+  background-color: var(--color-zinc-50);
   /* The interface is light only: without this, form fields turn dark on devices in dark mode. */
   color-scheme: light;
 }
 
 @layer base {
-  h1, h2, h3 {
-    font-family: var(--font-display);
-    font-stretch: 86%;
-    font-weight: 700;
-    line-height: 1.15;
-    text-wrap: balance;
-    hyphens: manual;
-  }
-
-  a { text-underline-offset: 3px; }
   button:not(:disabled), [role="button"]:not([aria-disabled="true"]), select, summary { cursor: pointer; }
-  ::selection { background: var(--color-ink); color: var(--color-paper); }
-  ::placeholder { color: var(--color-soft); opacity: 1; }
 
   :focus-visible {
-    outline: 3px solid var(--color-ink);
+    outline: 2px solid var(--color-blue-600);
     outline-offset: 2px;
   }
 
   @media (pointer: coarse) {
     button, select, summary { min-height: 44px; }
   }
-}
-
-@layer components {
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.5rem;
-    min-height: 48px;
-    padding: 0.5rem 1.25rem;
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    background: var(--color-paper);
-    font-weight: 600;
-    line-height: 1.25;
-    transition: background-color 120ms ease-out, transform 80ms ease-out;
-  }
-  .btn:hover:not(:disabled) { background: var(--color-ground); }
-  .btn:active:not(:disabled) { transform: translateY(1px); }
-  .btn:disabled { color: var(--color-soft); background: var(--color-ground); border-color: var(--color-line); cursor: not-allowed; }
-
-  .btn-main { border-color: var(--color-ink); background: var(--color-ink); color: var(--color-paper); }
-  .btn-main:hover:not(:disabled) { background: #3a3d38; }
-
-  .btn-text { border-color: transparent; background: transparent; padding-inline: 0; text-decoration: underline; text-underline-offset: 3px; }
-  .btn-text:hover:not(:disabled) { background: transparent; text-decoration-thickness: 2px; }
-  .btn-text:disabled { border-color: transparent; background: transparent; }
-
-  .field {
-    display: block;
-    width: 100%;
-    min-height: 48px;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid var(--color-edge);
-    border-radius: var(--radius-md);
-    background: var(--color-paper);
-  }
-
-  .sheet { border: 1px solid var(--color-line); background: var(--color-paper); }
-
-  .notice { border: 1px solid var(--color-ink); background: var(--color-paper); padding: 0.75rem 1rem; }
-  .notice-error { border-color: var(--color-pencil); background: var(--color-pencil-wash); color: #7d1812; }
-
-  /* How serious a finding is shows in the shape of the mark as well as its colour. */
-  .mark { display: inline-block; padding: 0.125rem 0.5rem; border: 1px solid var(--color-edge); border-radius: var(--radius-sm); font-size: 0.9375rem; font-weight: 600; white-space: nowrap; }
-  .mark-high { border-color: var(--color-pencil); background: var(--color-pencil); color: var(--color-paper); }
-  .mark-medium { border-color: var(--color-pencil); color: var(--color-pencil); }
 }
 
 /* iOS zooms the page when a focused field uses text below 16px. */

@@ -8,7 +8,7 @@ export const legalKind = (path: string): LegalKind | null => {
 };
 
 const Section = ({title, children}: {title: string; children: ReactNode}) =>
-  <section className="space-y-2"><h2 className="text-2xl">{title}</h2>{children}</section>;
+  <section className="space-y-2"><h2 className="text-xl font-semibold">{title}</h2>{children}</section>;
 
 function Imprint({operator}: {operator: PublicConfig['operator']}) {
   const rows: [string, string | undefined][] = [
@@ -19,7 +19,7 @@ function Imprint({operator}: {operator: PublicConfig['operator']}) {
   return <>
     <p>Angaben gemäß § 5 ECG, § 14 UGB und § 25 MedienG.</p>
     <dl className="space-y-4">{rows.filter(([, value]) => value).map(([label, value]) =>
-      <div key={label}><dt className="text-soft">{label}</dt><dd className="whitespace-pre-line break-words">{value}</dd></div>)}</dl>
+      <div key={label}><dt className="text-sm text-zinc-500">{label}</dt><dd className="whitespace-pre-line break-words">{value}</dd></div>)}</dl>
   </>;
 }
 
@@ -50,11 +50,11 @@ function Privacy({operator}: {operator: PublicConfig['operator']}) {
 export default function LegalPage({kind, operator}: {kind: LegalKind; operator: PublicConfig['operator']}) {
   const complete = Boolean(operator.name && operator.address && operator.email);
   return (
-    <main className="min-h-screen bg-paper px-4 py-6 sm:px-6 md:py-12">
-      <article className="mx-auto max-w-[42rem] space-y-8">
+    <main className="min-h-screen bg-zinc-50 px-6 py-12 text-zinc-900">
+      <article className="mx-auto max-w-2xl space-y-8 leading-relaxed">
         <a href="/" className="inline-flex min-h-[44px] items-center underline">Zur Startseite</a>
-        <h1 className="text-4xl">{kind === 'impressum' ? 'Impressum' : 'Datenschutzerklärung'}</h1>
-        {!complete && <p role="alert" className="notice notice-error">Die Angaben zum Betreiber sind noch nicht hinterlegt. Diese Vorschau ist nicht für den öffentlichen Betrieb bestimmt.</p>}
+        <h1 className="text-3xl font-semibold">{kind === 'impressum' ? 'Impressum' : 'Datenschutzerklärung'}</h1>
+        {!complete && <p role="alert" className="rounded-xl border border-amber-400 bg-amber-50 p-4">Die Angaben zum Betreiber sind noch nicht hinterlegt. Diese Vorschau ist nicht für den öffentlichen Betrieb bestimmt.</p>}
         {kind === 'impressum' ? <Imprint operator={operator}/> : <Privacy operator={operator}/>}
       </article>
     </main>

@@ -352,7 +352,7 @@ function historyFocusFixture({rows,focusedId,deleteConfirmed=true}){
  };
  h.button('Mein Verlauf').onClick();
  h.render();
- h.find(node=>node.type==='div'&&node.props?.ref).ref.current=root;
+ h.find(node=>node.type==='motion-div'&&node.props?.ref).ref.current=root;
  return {h,moves,remove(id){h.find(node=>node.type?.name==='ReportHistoryList').onDelete(id);h.render();}};
 }
 

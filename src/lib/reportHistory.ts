@@ -70,7 +70,7 @@ export function createReportHistory(storage: Storage, key = HISTORY_KEY) {
 }
 export function reportText(input: AnalysisResult) {
   const r=validateReport(input);
-  const lines=['BauGuardAI — Analysebericht',...(r.id.startsWith('demo-') ? ['Beispielbericht — kein eingereichtes Dokument.'] : []),r.documentName,r.createdAt,`${r.documentType} | ${r.companyType} | ${r.viennaDistrict}`,'Risikostufe: '+r.overallRiskScore,r.executiveSummary,r.overallRiskJustification];
+  const lines=['RiskBau Prüfbericht',...(r.id.startsWith('demo-') ? ['Beispielbericht, kein eingereichtes Dokument.'] : []),r.documentName,r.createdAt,`${r.documentType} | ${r.companyType} | ${r.viennaDistrict}`,'Risikostufe: '+r.overallRiskScore,r.executiveSummary,r.overallRiskJustification];
   const rowText=(row:object,keys:readonly string[])=>keys.map(key=>`${key}: ${(row as Record<string,unknown>)[key]}`).join('\n');
   for(const [key,title,keys] of [
     ['costBreakdown','Kostenaufstellung',['position','category','amount','percentage','justification']],

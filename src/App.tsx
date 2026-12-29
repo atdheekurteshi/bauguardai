@@ -237,23 +237,23 @@ export default function App({account = null}: {account?: Account | null} = {}) {
 
   // Screen Router rendering switchboard with Zero-Trust Route Guarding
   return (
-    <div className="min-h-screen overflow-x-clip antialiased" id="app-window">
-      {!account&&<div role="note" className="border-b border-line bg-ground px-4 py-1 text-base sm:px-6 print:hidden"><details>
-        <summary className="py-2"><strong>Demo.</strong> Bitte nur Beispieldokumente verwenden.</summary>
-        <p className="max-w-[42rem] pb-3">Kein verifiziertes Konto, die KI-Prüfung ist gesperrt. Tarife kosten nichts und lösen keinen Kauf aus. Der Verlauf ist für diesen Browser gemeinsam, unverschlüsselt und bleibt auch nach einem Profilwechsel sichtbar.</p>
+    <div className="bg-gray-50 min-h-screen text-gray-900 font-sans antialiased overflow-x-clip" id="app-window">
+      {!account&&<div role="note" className="bg-amber-50 border-b border-amber-300 px-4 text-sm text-amber-950 print:hidden"><details>
+        <summary className="py-3"><strong>Demo.</strong> Bitte nur Beispieldokumente verwenden.</summary>
+        <p className="max-w-3xl pb-4">Kein verifiziertes Konto, die KI-Prüfung ist gesperrt. Tarife kosten nichts und lösen keinen Kauf aus. Der Verlauf ist für diesen Browser gemeinsam, unverschlüsselt und bleibt auch nach einem Profilwechsel sichtbar.</p>
       </details></div>}
-      {sessionError&&account&&<p role="alert" className="notice notice-error print:hidden">{sessionError}</p>}
-      {sessionError&&!account&&<div role="alert" className="notice notice-error print:hidden"><p>{sessionError}</p><button type="button" onClick={loadDemoProfile} className="btn btn-text mr-5">Gespeichertes Demoprofil prüfen</button><button type="button" onClick={handleLogout} className="btn btn-text">Lokales Profil erneut schließen</button></div>}
-      {historyError && <div role="alert" className="notice notice-error print:hidden">
-        <p>{historyError}</p><button type="button" disabled={analysisPending} onClick={reloadVisibleHistory} className="btn btn-text">Verlauf neu laden</button>
+      {sessionError&&account&&<p role="alert" className="bg-amber-50 border border-amber-400 p-4 print:hidden">{sessionError}</p>}
+      {sessionError&&!account&&<div role="alert" className="bg-amber-50 border border-amber-400 p-4 print:hidden"><p>{sessionError}</p><button type="button" onClick={loadDemoProfile} className="underline min-h-[48px] mr-5">Gespeichertes Demoprofil prüfen</button><button type="button" onClick={handleLogout} className="underline min-h-[48px]">Lokales Profil erneut schließen</button></div>}
+      {historyError && <div role="alert" className="bg-amber-50 border border-amber-400 p-4 print:hidden">
+        <p>{historyError}</p><button type="button" disabled={analysisPending} onClick={reloadVisibleHistory} className="underline">Verlauf neu laden</button>
       </div>}
-      {recoveryNotice&&<p role="status" className="notice print:hidden">{recoveryNotice}</p>}
-      {pendingReport&&<section aria-label="Ungespeicherter Bericht" className="notice notice-error flex flex-wrap gap-2 print:hidden">
+      {recoveryNotice&&<p role="status" className="p-4 print:hidden">{recoveryNotice}</p>}
+      {pendingReport&&<section aria-label="Ungespeicherter Bericht" className="flex flex-wrap gap-2 p-4 border border-amber-400 bg-amber-50 print:hidden">
         <p className="basis-full">Speichern ist nicht bestätigt. Seite offen halten oder Bericht als TXT sichern. Verlauf neu laden, dann ohne neue Analyse speichern.</p>
-        <button type="button" className="btn text-ink" onClick={()=>handleSelectReport(pendingReport)}>Offenen Bericht anzeigen</button>
-        <button type="button" className="btn text-ink" onClick={reloadVisibleHistory} disabled={analysisPending}>Verlauf prüfen</button>
-        <button type="button" className="btn text-ink" onClick={retryReportSave} disabled={!historyReady||analysisPending}>Offenen Bericht speichern</button>
-        <button type="button" className="btn text-ink" onClick={discardReport} disabled={analysisPending}>Ungespeicherte Ansicht verwerfen</button>
+        <button type="button" className="min-h-[44px] border border-amber-500 bg-white rounded-xl px-4 disabled:opacity-50" onClick={()=>handleSelectReport(pendingReport)}>Offenen Bericht anzeigen</button>
+        <button type="button" className="min-h-[44px] border border-amber-500 bg-white rounded-xl px-4 disabled:opacity-50" onClick={reloadVisibleHistory} disabled={analysisPending}>Verlauf prüfen</button>
+        <button type="button" className="min-h-[44px] border border-amber-500 bg-white rounded-xl px-4 disabled:opacity-50" onClick={retryReportSave} disabled={!historyReady||analysisPending}>Offenen Bericht speichern</button>
+        <button type="button" className="min-h-[44px] border border-amber-500 bg-white rounded-xl px-4 disabled:opacity-50" onClick={discardReport} disabled={analysisPending}>Ungespeicherte Ansicht verwerfen</button>
       </section>}
       {activeScreen === "landing" && (
         <LandingPage 
