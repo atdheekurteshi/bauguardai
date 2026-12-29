@@ -10,8 +10,36 @@
 /* Custom global overrides for premium presentation */
 body {
   font-family: var(--font-sans);
-  background-color: #020617; /* Slate 950 base */
-  color-scheme: light dark;
+  background-color: var(--color-zinc-50);
+  /* The interface is light only: without this, form fields turn dark on devices in dark mode. */
+  color-scheme: light;
+}
+
+@layer base {
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]), select, summary { cursor: pointer; }
+
+  :focus-visible {
+    outline: 2px solid var(--color-blue-600);
+    outline-offset: 2px;
+  }
+
+  @media (pointer: coarse) {
+    button, select, summary { min-height: 44px; }
+  }
+}
+
+/* iOS zooms the page when a focused field uses text below 16px. */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Page print margins and isolation for ÖNORM certificate outputs */

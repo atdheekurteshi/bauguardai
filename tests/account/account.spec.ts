@@ -42,7 +42,7 @@ test('register, confirm, analyse, reach the daily limit, switch account and dele
 
   await confirmEmail(first);
   await page.getByRole('button', {name: 'Ich habe bestätigt'}).click();
-  await expect(page.getByRole('heading', {name: 'Lass uns ein Dokument prüfen.'})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'Dokument prüfen'})).toBeVisible();
 
   await analyze(page);
   await expect(page.getByRole('heading', {name: 'Gefundene Risiken'})).toBeVisible();

@@ -14,12 +14,12 @@ export default function PricingPage({ onBack, onSelectPlan, currentPlan }: Prici
       id: "Free" as const,
       name: "Kostenlos",
       price: "0",
-      description: "Alle Funktionen mit täglichem Limit.",
+      description: "Alle Funktionen, mit einem Limit pro Tag.",
       features: [
-        "Risikoanalyse mit ÖNORM-Hinweisen",
-        "Klausel-Optimierer, Richtpreise und Textassistent",
-        "Bericht als TXT oder über den Druckdialog als PDF",
-        "Keine Kreditkarte erforderlich"
+        "Prüfbericht mit Hinweisen zu ÖNORMen",
+        "Klauseln umformulieren, Richtpreise schätzen, Fragen stellen",
+        "Bericht drucken, als PDF oder als Text sichern",
+        "Keine Kreditkarte nötig"
       ],
       cta: "Kostenlos starten",
       available: true,
@@ -29,10 +29,9 @@ export default function PricingPage({ onBack, onSelectPlan, currentPlan }: Prici
       id: "Starter" as const,
       name: "Starter",
       price: "149",
-      description: "Geplant für kleine Betriebe (Maler, Trockenbau, etc.).",
+      description: "Geplant für kleine Betriebe, etwa Maler oder Trockenbau.",
       features: [
-        "Höheres Prüfkontingent",
-        "Komplette Risikoanalyse",
+        "Mehr Prüfungen pro Tag",
         "Fragenkatalog für Verhandlungen"
       ],
       cta: "Noch nicht buchbar",
@@ -45,9 +44,9 @@ export default function PricingPage({ onBack, onSelectPlan, currentPlan }: Prici
       price: "299",
       description: "Geplant für größere Betriebe und Baumeister.",
       features: [
-        "Größtes Prüfkontingent",
-        "Volle Detailprüfung auf Vertragsstrafen",
-        "Priorisierter Support"
+        "Die meisten Prüfungen pro Tag",
+        "Vertragsstrafen im Detail",
+        "Antworten vom Support zuerst"
       ],
       cta: "Noch nicht buchbar",
       available: false,
@@ -56,44 +55,44 @@ export default function PricingPage({ onBack, onSelectPlan, currentPlan }: Prici
   ];
 
   return (
-    <div className="bg-zinc-50 text-zinc-900 min-h-screen py-12 px-6 font-sans selection:bg-blue-200">
+    <div className="bg-zinc-50 text-zinc-900 min-h-screen py-6 md:py-12 px-4 sm:px-6 font-sans selection:bg-blue-200">
       <div className="max-w-6xl mx-auto">
         <button
           onClick={onBack}
-          className="flex items-center gap-2 text-zinc-500 hover:text-zinc-900 font-medium transition-colors mb-12"
+          className="flex items-center gap-2 text-zinc-500 hover:text-zinc-900 min-h-[44px] font-medium transition-colors mb-6 md:mb-12"
         >
           <ArrowLeft className="w-5 h-5" />
           <span>Zurück</span>
         </button>
 
-        <div className="text-center max-w-2xl mx-auto mb-16">
-          <h1 className="text-4xl md:text-5xl font-semibold tracking-tight text-zinc-900 mb-4">
-            Einfache, klare Preise
+        <div className="text-center max-w-2xl mx-auto mb-8 md:mb-16">
+          <h1 className="text-3xl md:text-5xl font-semibold tracking-tight text-zinc-900 mb-4">
+            Preise
           </h1>
           <p className="text-zinc-500 text-lg">
-            Schütze deine Marge vor teuren Überraschungen. Derzeit ist RiskBau kostenlos nutzbar. Bezahlte Tarife folgen.
+            RiskBau ist derzeit kostenlos. Zwei bezahlte Tarife sind geplant und noch nicht buchbar.
           </p>
         </div>
 
-        <div className="grid md:grid-cols-3 gap-8 items-stretch">
+        <div className="grid md:grid-cols-3 gap-4 md:gap-8 items-stretch">
           {plans.map((p) => {
             const isCurrent = currentPlan === p.id;
             const disabled = isCurrent || !p.available;
             return (
               <div
                 key={p.id}
-                className={`flex flex-col p-8 rounded-3xl transition-all ${
+                className={`flex flex-col p-6 md:p-8 rounded-3xl transition-all ${
                   p.popular
-                    ? "bg-zinc-900 text-white shadow-xl shadow-zinc-900/10 scale-105"
+                    ? "bg-zinc-900 text-white shadow-xl shadow-zinc-900/10 md:scale-105"
                     : "bg-white border border-zinc-200 shadow-sm"
                 }`}
               >
                 
                 <div className="mb-6">
-                  <h3 className={`text-2xl font-semibold mb-2 ${p.popular ? "text-white" : "text-zinc-900"}`}>{p.name}</h3>
-                  <div className="flex items-baseline gap-1 mb-3">
-                    <span className={`text-4xl font-bold tracking-tight ${p.popular ? "text-white" : "text-zinc-900"}`}>€{p.price}</span>
-                    <span className={p.popular ? "text-zinc-400" : "text-zinc-500"}>/Monat</span>
+                  <h2 className={`text-2xl font-semibold mb-2 ${p.popular ? "text-white" : "text-zinc-900"}`}>{p.name}</h2>
+                  <div className="flex items-baseline gap-2 mb-3">
+                    <span className={`text-4xl font-bold tracking-tight ${p.popular ? "text-white" : "text-zinc-900"}`}>€ {p.price}</span>
+                    <span className={p.popular ? "text-zinc-400" : "text-zinc-500"}>im Monat</span>
                   </div>
                   <p className={p.popular ? "text-zinc-400" : "text-zinc-500"}>{p.description}</p>
                 </div>
@@ -114,7 +113,7 @@ export default function PricingPage({ onBack, onSelectPlan, currentPlan }: Prici
                   disabled={disabled}
                   className={`w-full py-4 rounded-xl font-medium transition-all ${
                     disabled
-                      ? p.popular ? "bg-white/10 text-white/50 cursor-not-allowed" : "bg-zinc-100 text-zinc-400 cursor-not-allowed"
+                      ? p.popular ? "bg-white/10 text-white/70 cursor-not-allowed" : "bg-zinc-100 text-zinc-500 cursor-not-allowed"
                       : p.popular
                       ? "bg-white text-zinc-900 hover:bg-zinc-100"
                       : "bg-blue-600 text-white hover:bg-blue-700 shadow-lg shadow-blue-600/20"

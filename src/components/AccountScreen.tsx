@@ -46,8 +46,8 @@ export default function AccountScreen({account, onBack}: {account: Account; onBa
   </>;
 
   return (
-    <main className="flex min-h-screen flex-col items-center justify-center bg-zinc-50 p-6 text-zinc-900">
-      <section className="w-full max-w-md space-y-5 rounded-2xl border border-zinc-200 bg-white p-8">
+    <main className="flex min-h-[80vh] flex-col items-center justify-center bg-zinc-50 p-4 sm:p-6 text-zinc-900">
+      <section className="w-full max-w-md space-y-5 rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-8">
         <button type="button" onClick={onBack} className={link}>Zurück zur Startseite</button>
         {waiting && !waiting.verified ? <>
           <h1 className="text-2xl font-semibold">E-Mail-Adresse bestätigen</h1>
