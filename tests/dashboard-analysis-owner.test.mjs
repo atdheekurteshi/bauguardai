@@ -13,7 +13,7 @@ function fixture(overrides={}){
  const payloads=[];const props={user:{email:'fixture@example.test',companyName:'Fixture',companyType:'Baumeister',subscriptionPlan:'Free'},analysisPending:false,history:[],onLogout(){},onClearHistory(){},onDeleteHistoryItem(){},onSelectReport:r=>selected.push(r),onAnalyzeStart:payload=>{calls++;payloads.push(payload);return new Promise((resolve,reject)=>waits.push({resolve,reject}));},onCancelAnalysis:()=>{cancels++;return true;},...overrides};
  const nodes=n=>!n||typeof n!=='object'?[]:[n,...(n.props?.children??[]).flatMap(nodes)];const text=n=>typeof n==='string'?n:(n?.props?.children??[]).map(text).join('');
  const h={props,waits,selected,payloads,find(predicate){return nodes(tree).find(predicate)?.props;},render(){cursor=0;tree=mod.exports.default(props);effects.splice(0).forEach(fn=>fn());},button(label){const node=nodes(tree).find(n=>n.type==='button'&&text(n)===label);assert.ok(node,label);return node.props;},text:()=>text(tree),exit(){for(const slot of slots)slot?.cleanup?.();},get calls(){return calls;},get cancels(){return cancels;},get writes(){return writes;}};
- h.render();if(overrides.initialDocumentDraft){h.render();return h;}h.button('Oder Text kopieren & einfügen anstatt hochzuladen').onClick();h.render();nodes(tree).find(n=>n.type==='textarea'&&n.props['aria-label']==='Dokumenttext').props.onChange({target:{value:'Synthetic fixture only'}});h.render();return h;
+ h.render();if(overrides.initialDocumentDraft){h.render();return h;}h.button('Text einfügen').onClick();h.render();nodes(tree).find(n=>n.type==='textarea'&&n.props['aria-label']==='Dokumenttext').props.onChange({target:{value:'Synthetic fixture only'}});h.render();return h;
 }
 test('actual Dashboard duplicate Start, rejected stale Cancel and late old completion preserve the newer analysis',async()=>{
  const h=fixture(),start=h.button('Risiken jetzt finden').onClick;const first=start();await start();assert.equal(h.calls,1);h.render();h.button('Warten auf Analyse beenden').onClick();h.render();const next=h.button('Risiken jetzt finden').onClick();h.render();h.props.onCancelAnalysis=()=>false;h.render();const writes=h.writes;h.button('Warten auf Analyse beenden').onClick();assert.equal(h.writes,writes);h.waits[0].resolve(report);await first;h.render();assert.deepEqual(h.selected,[]);assert.match(h.text(),/Analyse angefordert/);h.waits[1].resolve({...report,id:'new-current'});await next;h.render();assert.equal(h.selected[0].id,'new-current');assert.equal(h.calls,2);
@@ -205,20 +205,16 @@ test('cancelling a slow replacement preserves the active document and permits a 
 });
 
 const optionalTools = [
- {tab:'AI Klausel-Optimierer', placeholder:/^z.B. 'Der Auftragnehmer/, start:'Klausel mit AI umformulieren',
+ {tab:'Klausel umformulieren', placeholder:/^z.B. 'Der Auftragnehmer/, start:'Vorschlag erstellen',
   cancel:'Klauselanfrage abbrechen', submitted:body=>body.clauseText},
- {tab:'Wiener Richtpreise', placeholder:/^z.B. Erdaushub/, start:'Wiener Richtpreis berechnen',
+ {tab:'Richtpreis schätzen', placeholder:/^z.B. Erdaushub/, start:'Preis schätzen',
   cancel:'Preisanfrage abbrechen', submitted:body=>body.positionName},
- {tab:'Textassistent', placeholder:/^Frage eintippen/, start:'Senden',
+ {tab:'Fragen stellen', placeholder:/^Deine Frage/, start:'Senden',
   cancel:'Chat-Anfrage abbrechen', submitted:body=>body.history[0].text},
 ];
 function openOptionalTool(h, tool) {
  h.button(tool.tab).onClick();
  h.render();
- if (tool.tab === 'Textassistent') {
-  h.button('Textassistent öffnen').onClick();
-  h.render();
- }
  const input = () => h.find(node=>tool.placeholder.test(node.props?.placeholder || ''));
  input().onChange({target:{value:'First synthetic draft'}});
  h.render();
@@ -298,25 +294,23 @@ test('optional-tool cancel actions are bound to the displayed attempt', async ()
  }
 });
 
-test('closing text assistant cancels its pending request and keeps the question for an explicit retry', async () => {
+test('cancelling a question stops its pending request and keeps the question for an explicit retry', async () => {
  const transport = globalThis.fetch;
  const requests = [];
  globalThis.fetch = (_url, init) => new Promise(resolve=>requests.push({signal:init.signal, resolve}));
  const h = fixture();
  const pending = [];
  try {
-  const tool = optionalTools.find(item=>item.tab === 'Textassistent');
+  const tool = optionalTools.find(item=>item.tab === 'Fragen stellen');
   const input = openOptionalTool(h, tool);
   const firstSend = h.button(tool.start).onClick;
   pending.push(firstSend());
   h.render();
-  h.button('Textassistent schließen').onClick();
+  h.button('Chat-Anfrage abbrechen').onClick();
   await firstSend();
   assert.equal(requests.length, 1);
   assert.equal(requests[0].signal.aborted, true);
   await pending[0];
-  h.render();
-  h.button('Textassistent öffnen').onClick();
   h.render();
   assert.equal(input().value, 'First synthetic draft');
   pending.push(h.button(tool.start).onClick());
@@ -358,7 +352,7 @@ function historyFocusFixture({rows,focusedId,deleteConfirmed=true}){
  };
  h.button('Mein Verlauf').onClick();
  h.render();
- h.find(node=>node.type==='motion-div'&&node.props?.ref).ref.current=root;
+ h.find(node=>node.type==='div'&&node.props?.ref).ref.current=root;
  return {h,moves,remove(id){h.find(node=>node.type?.name==='ReportHistoryList').onDelete(id);h.render();}};
 }
 
@@ -393,14 +387,14 @@ test('analysis completion keeps a newly selected dashboard tab until the report 
  try{
   const task=h.button('Risiken jetzt finden').onClick();
   h.render();
-  h.button('AI Klausel-Optimierer').onClick();
+  h.button('Klausel umformulieren').onClick();
   // Finish before the navigation render to exercise the immediate tab change.
   h.waits[0].resolve(report);
   await task;
   h.render();
   assert.deepEqual(h.selected,[]);
   assert.match(h.text(),/Analyse abgeschlossen/);
-  assert.ok(h.button('Klausel mit AI umformulieren'));
+  assert.ok(h.button('Vorschlag erstellen'));
   const open=h.button('Analysebericht öffnen').onClick;
   open();
   open();
@@ -414,7 +408,7 @@ test('analysis can be stopped after switching tabs, and late completion cannot i
  try{
   const task=h.button('Risiken jetzt finden').onClick();
   h.render();
-  h.button('Wiener Richtpreise').onClick();
+  h.button('Richtpreis schätzen').onClick();
   h.render();
   assert.match(h.text(),/Analyse läuft weiter/);
   h.button('Warten auf Analyse beenden').onClick();
@@ -425,7 +419,7 @@ test('analysis can be stopped after switching tabs, and late completion cannot i
   await task;
   h.render();
   assert.deepEqual(h.selected,[]);
-  assert.ok(h.button('Wiener Richtpreis berechnen'));
+  assert.ok(h.button('Preis schätzen'));
   h.button('Dokument prüfen').onClick();
   h.render();
   assert.equal(h.find(n=>n.props?.['aria-label']==='Dokumenttext').value,'Synthetic fixture only');
@@ -438,11 +432,11 @@ test('analysis failure is announced on the current tab and leaves the document a
  try{
   const task=h.button('Risiken jetzt finden').onClick();
   h.render();
-  h.button('AI Klausel-Optimierer').onClick();
+  h.button('Klausel umformulieren').onClick();
   h.waits[0].reject(Error('Analyse konnte nicht abgeschlossen werden.'));
   await task;
   h.render();
-  assert.ok(h.button('Klausel mit AI umformulieren'));
+  assert.ok(h.button('Vorschlag erstellen'));
   assert.match(h.text(),/Analyse konnte nicht abgeschlossen werden/);
   assert.ok(h.find(n=>n.props?.role==='alert'));
   assert.deepEqual(h.selected,[]);

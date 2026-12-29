@@ -13,8 +13,8 @@ test('actual Dashboard binds bounded intake/clear/manual edit/profile/tab/exit a
 test('actual intake labels distinguish pending/active and withdraw unverified deletion claim',()=>{
  const ui = readFileSync('src/components/Dashboard.tsx', 'utf8');
  assert.match(ui, /role="status"[^>]*>Datei wird gelesen: \{pendingFileName\}/);
- assert.match(ui, />Aktives Dokument</);
- assert.match(ui, /automatische Löschung ist nicht bestätigt/);
+ assert.match(ui, />Entfernen</);
+ assert.match(ui, /sie werden nicht automatisch gelöscht/);
  assert.ok(!ui.includes('werden nach der Prüfung gelöscht'));
  assert.match(ui, /aria-label="Dokument auswählen"/);
  assert.match(ui, /e.key==='Enter'\|\|e.key===' '/);

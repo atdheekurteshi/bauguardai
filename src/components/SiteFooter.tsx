@@ -15,21 +15,21 @@ export default function SiteFooter({account, onDeleted, bottomNav = false}: {acc
     finally { setBusy(false); setPassword(''); }
   };
   return (
-    <footer className={`border-t border-zinc-200 bg-white px-6 pt-6 text-center text-sm text-zinc-600 md:pb-6 print:hidden ${bottomNav ? "pb-[calc(6rem+env(safe-area-inset-bottom))]" : "pb-[calc(1.5rem+env(safe-area-inset-bottom))]"}`}>
-      <p>KI-Ergebnisse werden automatisch erstellt und ersetzen keine Rechts- oder Fachberatung.</p>
-      <nav aria-label="Rechtliches" className="mt-2 flex flex-wrap justify-center gap-x-6">
+    <footer className={`border-t border-line bg-paper pt-6 text-base text-soft md:pb-6 print:hidden ${bottomNav ? "pb-[calc(6rem+env(safe-area-inset-bottom))]" : "pb-[calc(1.5rem+env(safe-area-inset-bottom))]"}`}>
+      <div className="mx-auto max-w-6xl px-4 sm:px-6"><p className="max-w-[38rem]">Berichte und Antworten erstellt eine KI. Sie ersetzen keine Rechts- oder Fachberatung.</p>
+      <nav aria-label="Rechtliches" className="mt-2 flex flex-wrap gap-x-6">
         <a className="inline-flex min-h-[44px] items-center underline" href="/impressum" target="_blank" rel="noopener">Impressum</a>
         <a className="inline-flex min-h-[44px] items-center underline" href="/datenschutz" target="_blank" rel="noopener">Datenschutz</a>
         {user && <button type="button" className="min-h-[44px] underline" onClick={() => { setOpen(!open); setError(null); }}>Konto löschen</button>}
       </nav>
-      {user && open && <form onSubmit={remove} className="mx-auto mt-3 max-w-md space-y-3 rounded-xl border border-red-200 bg-red-50 p-4 text-left text-zinc-900">
+      {user && open && <form onSubmit={remove} className="mt-3 max-w-md space-y-3 border border-pencil p-4 text-ink">
         <p>Dein Konto <strong className="break-words">{user.email}</strong> und der Verlauf in diesem Browser werden endgültig gelöscht.</p>
         <label className="block">Passwort zur Bestätigung
-          <input type="password" required value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" className="mt-1 block min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-3"/>
+          <input type="password" required value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" className="field mt-1"/>
         </label>
-        {error && <p role="alert" className="text-red-800">{error}</p>}
-        <button type="submit" disabled={busy} className="min-h-[44px] rounded-lg bg-red-700 px-4 font-medium text-white disabled:opacity-50">Konto endgültig löschen</button>
-      </form>}
+        {error && <p role="alert" className="text-pencil">{error}</p>}
+        <button type="submit" disabled={busy} className="btn border-pencil bg-pencil text-paper hover:not-disabled:bg-[#8f1d17]">Konto endgültig löschen</button>
+      </form>}</div>
     </footer>
   );
 }

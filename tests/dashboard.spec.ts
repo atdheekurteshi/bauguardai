@@ -17,17 +17,17 @@ test.describe('Dashboard Feature Simplification', () => {
     await page.getByRole('button', { name: 'Lokalen Demo-Arbeitsbereich öffnen' }).click();
 
     // Wait for Dashboard to load (checking for the welcome message)
-    await expect(page.getByRole('heading', { name: 'Lass uns ein Dokument prüfen.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Dokument prüfen' })).toBeVisible();
   });
 
   test('Happy Path: Should successfully switch to paste text and submit', async ({ page }) => {
-    // Check if the "Oder Text kopieren & einfügen" button exists and click it
-    const pasteButton = page.getByRole('button', { name: 'Oder Text kopieren & einfügen anstatt hochzuladen' });
+    // Check if the "Text einfügen" button exists and click it
+    const pasteButton = page.getByRole('button', { name: 'Text einfügen' });
     await expect(pasteButton).toBeVisible();
     await pasteButton.click();
 
     // Textarea should appear
-    const textarea = page.getByPlaceholder('Kopiere deinen Vertragstext hier hinein...');
+    const textarea = page.getByPlaceholder('Vertragstext hier einfügen');
     await expect(textarea).toBeVisible();
 
     // The submit button should be disabled initially
@@ -67,17 +67,17 @@ test.describe('Dashboard Feature Simplification', () => {
 
   test('Progressive Disclosure: Should hide text area by default and allow canceling', async ({ page }) => {
     // Textarea should not be visible initially
-    await expect(page.getByPlaceholder('Kopiere deinen Vertragstext hier hinein...')).toBeHidden();
+    await expect(page.getByPlaceholder('Vertragstext hier einfügen')).toBeHidden();
 
     // Click to reveal
-    await page.getByRole('button', { name: 'Oder Text kopieren & einfügen anstatt hochzuladen' }).click();
-    await expect(page.getByPlaceholder('Kopiere deinen Vertragstext hier hinein...')).toBeVisible();
+    await page.getByRole('button', { name: 'Text einfügen' }).click();
+    await expect(page.getByPlaceholder('Vertragstext hier einfügen')).toBeVisible();
 
     // Click cancel
     await page.getByRole('button', { name: 'Abbrechen' }).click();
     
     // Textarea should be hidden again
-    await expect(page.getByPlaceholder('Kopiere deinen Vertragstext hier hinein...')).toBeHidden();
+    await expect(page.getByPlaceholder('Vertragstext hier einfügen')).toBeHidden();
   });
 
   test('Empty State: History tab should show friendly empty state', async ({ page }) => {
@@ -92,7 +92,7 @@ test.describe('Dashboard Feature Simplification', () => {
     await page.getByRole('button', { name: 'Jetzt erstes Dokument prüfen' }).click();
 
     // Should be back on the check tab
-    await expect(page.getByRole('heading', { name: 'Lass uns ein Dokument prüfen.' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Dokument prüfen' })).toBeVisible();
   });
 
   test('Sample Document: Should allow 1-click loading of Austrian construction templates', async ({ page }) => {
@@ -122,10 +122,10 @@ test.describe('Dashboard Feature Simplification', () => {
     await expect(page.getByRole('heading', { name: 'Zusammenfassung' })).toBeVisible({ timeout: 10000 });
 
     // Verify AI Assistant card in report
-    await expect(page.getByRole('heading', { name: 'RiskBau AI Assistent zum Prüfbericht' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Fragen zum Bericht' })).toBeVisible();
 
     // Click sample AI report query
-    const sampleAiQ = page.getByRole('button', { name: '"Wie wehre ich unberechtigte Pönalen ab?"' });
+    const sampleAiQ = page.getByRole('button', { name: 'Wie wehre ich unberechtigte Pönalen ab?' });
     await sampleAiQ.click();
 
     // Verify AI answer appears in report

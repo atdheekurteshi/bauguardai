@@ -51,7 +51,7 @@ for (const viewport of [{width: 320, height: 640}, {width: 390, height: 844}]) {
     test('workspace and report fit the phone, also with a long file name', async ({page}) => {
       await openWorkspace(page);
       await expectPhoneReady(page, 'Prüfen');
-      for (const [name, heading] of [['Klausel AI', 'AI Klausel-Optimierer'], ['Richtpreise', 'AI Richtpreis-Baukasten'], ['Assistent', 'Frag RiskBau.'], ['Verlauf', 'Dein Verlauf']]) {
+      for (const [name, heading] of [['Klausel', 'Klausel umformulieren'], ['Preise', 'Richtpreis schätzen'], ['Fragen', 'Fragen stellen'], ['Verlauf', 'Dein Verlauf']]) {
         await tab(page, name).click();
         await expect(tab(page, name)).toHaveAttribute('aria-current', 'page');
         await expect(page.getByRole('heading', {name: heading})).toBeVisible();
@@ -76,9 +76,9 @@ test.describe('Phone behaviour', () => {
   test('a failed request reports its error next to the button', async ({page}) => {
     await page.route('**/api/**', route => route.fulfill({status: 503, json: {}}));
     await openWorkspace(page);
-    await tab(page, 'Richtpreise').click();
-    await page.getByLabel('Leistungsposition eingeben:').fill('Erdaushub');
-    await page.getByRole('button', {name: 'Wiener Richtpreis berechnen'}).click();
+    await tab(page, 'Preise').click();
+    await page.getByLabel('Leistung').fill('Erdaushub');
+    await page.getByRole('button', {name: 'Preis schätzen'}).click();
     await expect(page.getByRole('alert')).toBeInViewport();
     await tab(page, 'Verlauf').click();
     await page.getByRole('button', {name: /^Bericht öffnen:/}).click();

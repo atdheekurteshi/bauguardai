@@ -57,7 +57,7 @@ for (const viewport of [{width:1280,height:900},{width:390,height:844}]) {
    },report);
    await page.reload();
    const button=name=>page.getByRole('button',{name,exact:true});
-   const paste=button('Oder Text kopieren & einfügen anstatt hochzuladen');
+   const paste=button('Text einfügen');
    const text=page.getByRole('textbox',{name:'Dokumenttext',exact:true});
    const check=button(viewport.width<768?'Prüfen':'Dokument prüfen');
    await paste.click();

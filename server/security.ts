@@ -12,7 +12,7 @@ export function securityHeaders(env: Record<string, string | undefined>): Reques
       directives: {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
-        // Motion sets inline style attributes for animations.
+        // The report brings its print rules in an inline style element.
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", 'data:', 'blob:'],
         fontSrc: ["'self'", 'data:'],

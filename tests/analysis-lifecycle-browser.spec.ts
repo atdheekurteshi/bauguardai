@@ -60,13 +60,13 @@ for(const viewport of [{width:1280,height:900},{width:390,height:844}])test.desc
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   await button('Risiken jetzt finden').click();
   await entered;
-  await button(viewport.width<768?'Klausel AI':'AI Klausel-Optimierer').click();
-  await expect(button('Klausel mit AI umformulieren')).toBeVisible();
+  await button(viewport.width<768?'Klausel':'Klausel umformulieren').click();
+  await expect(button('Vorschlag erstellen')).toBeVisible();
   await expect(page.getByRole('status').filter({hasText:'Die Analyse läuft weiter'})).toBeVisible();
   await expect(button('Warten auf Analyse beenden')).toBeVisible();
   release();
   await expect(page.getByRole('status').filter({hasText:'Analyse abgeschlossen'})).toBeVisible();
-  await expect(button('Klausel mit AI umformulieren')).toBeVisible();
+  await expect(button('Vorschlag erstellen')).toBeVisible();
   await expect(page.getByRole('heading',{name:'fixture.txt',exact:true})).toHaveCount(0);
   await button('Analysebericht öffnen').focus();
   await page.keyboard.press('Enter');

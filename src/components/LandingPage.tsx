@@ -1,209 +1,128 @@
 import React from "react";
-import { motion } from "motion/react";
-import { 
-  ShieldCheck, 
-  ArrowRight, 
-  FileSearch, 
-  Clock, 
-  TrendingUp,
-  Check
-} from "lucide-react";
+import Wordmark from "./Wordmark";
 
 interface LandingPageProps {
   onStartDemo: () => void;
   onGoToPricing: () => void;
 }
 
+/** What a report contains. Each entry matches a section of the report. */
+const CHECKS = [
+  {name: "Vertragsrisiken", text: "Vertragsstrafen ohne Obergrenze, lange Zahlungsziele, Haftung für fremde Leistungen. Jeweils mit der möglichen Folge für dich."},
+  {name: "Fehlende Positionen", text: "Leistungen, die du erbringen musst, für die im Leistungsverzeichnis aber keine Position steht, zum Beispiel Gerüst oder Entsorgung."},
+  {name: "Zu niedrige Preise", text: "Einheitspreise, die unter dem geschätzten Wiener Richtwert liegen, samt Schätzung des Verlusts."},
+  {name: "Versteckte Kosten", text: "Was teuer wird, wenn etwas eintritt: belasteter Boden, Stehzeiten, Sperren am Gehweg."},
+  {name: "Fragen und Schreiben", text: "Offene Punkte, die du vor der Unterschrift klären solltest, und ein Entwurf für das Schreiben an den Auftraggeber."},
+];
+
+const STEPS = [
+  {name: "Dokument wählen", text: "PDF, Foto oder Textdatei bis 10 MB. Am Handy kannst du die Seite direkt abfotografieren. Word-Dateien speicherst du vorher als PDF."},
+  {name: "Prüfen lassen", text: "Die KI liest das ganze Dokument. Du kannst das Fenster offen lassen und inzwischen etwas anderes nachsehen."},
+  {name: "Bericht durchgehen", text: "Du bekommst die Stellen nach Thema sortiert und kannst nachfragen, den Bericht drucken oder als Text sichern."},
+];
+
+/** Red pencil underline below a passage of the sample contract. */
+function Marked({children}: {children: React.ReactNode}) {
+  return (
+    <span className="bg-[linear-gradient(var(--color-pencil),var(--color-pencil))] bg-[length:100%_2px] bg-[position:0_96%] bg-no-repeat pb-0.5 font-semibold">{children}</span>
+  );
+}
+
+function SampleClause({number, title, note, children}: {number: string; title: string; note?: string; children: React.ReactNode}) {
+  return (
+    <div className="grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-2 border-t border-line py-4 sm:grid-cols-[2.5rem_minmax(0,1fr)_10.5rem] sm:gap-x-4">
+      <span className="tabular-nums text-soft">{number}</span>
+      <div>
+        <p className="font-semibold">{title}</p>
+        <p className="mt-1">{children}</p>
+      </div>
+      {note && <p className="col-start-2 mt-2 font-semibold leading-snug text-pencil sm:col-start-3 sm:mt-0">{note}</p>}
+    </div>
+  );
+}
+
 export default function LandingPage({ onStartDemo, onGoToPricing }: LandingPageProps) {
   return (
-    <div className="bg-zinc-50 text-zinc-900 min-h-screen font-sans selection:bg-blue-200">
-      
-      {/* Header */}
-      <header className="sticky top-0 bg-zinc-50/90 backdrop-blur-md z-50 border-b border-zinc-200/50">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 bg-blue-600 rounded-lg flex items-center justify-center text-white font-bold">R</div>
-            <span className="font-semibold text-lg tracking-tight">RiskBau</span>
-          </div>
-          <div className="flex items-center gap-1 sm:gap-4">
-            <button 
-              onClick={onGoToPricing}
-              className="text-sm font-medium text-zinc-600 hover:text-zinc-900 transition-colors min-h-[44px] px-2"
-            >
-              Preise
-            </button>
-            <button
-              onClick={onStartDemo}
-              className="min-h-[44px] px-4 sm:px-5 bg-zinc-900 hover:bg-black text-white text-sm font-medium rounded-xl transition-all shadow-sm"
-            >
-              Kostenlos testen
-            </button>
+    <div>
+      <header className="sticky top-0 z-50 border-b border-line bg-paper">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-2 sm:px-6">
+          <Wordmark />
+          <div className="flex items-center gap-2 sm:gap-4">
+            <button type="button" onClick={onGoToPricing} className="btn btn-text">Preise</button>
+            <button type="button" onClick={onStartDemo} className="btn max-[359px]:px-3">Kostenlos testen</button>
           </div>
         </div>
       </header>
 
       <main>
-        {/* Hero Section */}
-        <section className="pt-10 pb-12 md:pt-24 md:pb-20 px-4 sm:px-6">
-          <div className="max-w-4xl mx-auto text-center space-y-6 md:space-y-8">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5 }}
-              className="space-y-4"
-            >
-              <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-sm font-semibold shadow-2xs">
-                <span>Kostenlos starten, ohne Kreditkarte</span>
+        <section className="bg-paper">
+          <div className="mx-auto grid max-w-6xl gap-10 px-4 py-10 sm:px-6 md:py-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14">
+            <div className="lg:pt-6">
+              <h1 className="text-4xl sm:text-5xl">Bauvertrag prüfen, bevor du unterschreibst</h1>
+              <p className="mt-5 max-w-[34rem] text-lg">
+                RiskBau liest Ausschreibungen und Angebote und zeigt dir, welche Stellen dich Geld kosten können. Gemacht für Baufirmen in Wien.
+              </p>
+              <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+                <button type="button" onClick={onStartDemo} className="btn btn-main">Jetzt Dokument prüfen</button>
+                <button type="button" onClick={onGoToPricing} className="btn">Preise ansehen</button>
               </div>
-
-              <h1 className="text-4xl sm:text-5xl md:text-7xl font-semibold tracking-tight text-zinc-900 leading-[1.1]">
-                Bauverträge prüfen.<br />
-                <span className="text-blue-600">Einfach wie nie.</span>
-              </h1>
-            </motion.div>
-            
-            <motion.p
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.1 }}
-              className="text-lg md:text-xl text-zinc-600 max-w-2xl mx-auto leading-relaxed"
-            >
-              Lade deine Ausschreibungen oder Angebote hoch. Die KI weist dich auf mögliche Risiken und fehlende Positionen hin, verständlich erklärt.
-            </motion.p>
-
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.2 }}
-              className="flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 pt-2"
-            >
-              <button
-                tabIndex={0}
-                onClick={onStartDemo}
-                className="w-full sm:w-auto min-h-[48px] px-8 py-4 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl font-medium text-lg transition-all shadow-lg shadow-blue-600/20 flex items-center justify-center gap-2 focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-none"
-              >
-                <span>Jetzt Dokument prüfen</span>
-                <ArrowRight className="w-5 h-5" />
-              </button>
-              <button
-                tabIndex={0}
-                onClick={onGoToPricing}
-                className="w-full sm:w-auto min-h-[48px] px-8 py-4 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-700 rounded-2xl font-medium text-lg transition-all focus-visible:ring-2 focus-visible:ring-blue-600 focus-visible:outline-none"
-              >
-                Preise ansehen
-              </button>
-            </motion.div>
-          </div>
-
-          <figure className="mx-auto mt-10 max-w-2xl overflow-hidden rounded-3xl border border-zinc-200 bg-white text-left shadow-xl shadow-zinc-900/5 md:mt-16">
-            <figcaption className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 bg-zinc-50 px-5 py-3 text-sm">
-              <span className="font-semibold text-zinc-900">So sieht ein Ergebnis aus</span>
-              <span className="text-zinc-600">Erfundenes Beispiel</span>
-            </figcaption>
-            <ul className="divide-y divide-zinc-100">
-              {[
-                {title: "Pönale ohne Obergrenze", text: "0,5 % pro Tag, auch bei Schlechtwetter. Obergrenze verhandeln.", label: "Hohes Risiko", tone: "bg-red-50 text-red-700"},
-                {title: "Baustelleneinrichtung fehlt", text: "Im Leistungsverzeichnis ist keine eigene Position enthalten.", label: "Fehlt", tone: "bg-amber-50 text-amber-800"},
-                {title: "Wer trägt die Entsorgung?", text: "Vor der Unterschrift schriftlich klären.", label: "Frage", tone: "bg-blue-50 text-blue-700"},
-              ].map(row => (
-                <li key={row.title} className="flex items-start justify-between gap-3 px-5 py-4">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-zinc-900">{row.title}</p>
-                    <p className="mt-0.5 text-sm text-zinc-600">{row.text}</p>
-                  </div>
-                  <span className={`shrink-0 rounded-lg px-2 py-1 text-xs font-semibold ${row.tone}`}>{row.label}</span>
-                </li>
-              ))}
-            </ul>
-          </figure>
-        </section>
-
-        {/* Value Proposition */}
-        <section className="py-14 md:py-24 bg-white border-y border-zinc-200/50">
-          <div className="max-w-6xl mx-auto px-4 sm:px-6">
-            <div className="text-center mb-8 md:mb-16">
-              <h2 className="text-3xl font-semibold text-zinc-900 mb-4">Warum RiskBau?</h2>
-              <p className="text-zinc-500 text-lg">Entwickelt für Bauunternehmer, die sich auf ihre Arbeit konzentrieren wollen.</p>
+              <p className="mt-4 text-soft">Derzeit kostenlos, ohne Kreditkarte.</p>
             </div>
 
-            <div className="grid md:grid-cols-3 gap-4 md:gap-8">
-              {[
-                {
-                  icon: <FileSearch className="w-8 h-8 text-blue-600" />,
-                  title: "Klartext statt Fachsprache",
-                  desc: "Wir übersetzen komplizierte ÖNORM-Texte in einfache Handlungsempfehlungen."
-                },
-                {
-                  icon: <Clock className="w-8 h-8 text-emerald-600" />,
-                  title: "Spart dir Stunden",
-                  desc: "Die manuelle Durchsicht dauert oft ewig. Eine erste Einschätzung bekommst du meist nach kurzer Wartezeit."
-                },
-                {
-                  icon: <TrendingUp className="w-8 h-8 text-amber-600" />,
-                  title: "Sichert deinen Gewinn",
-                  desc: "Vergessene Positionen kosten Geld. Wir machen dich darauf aufmerksam, bevor du unterschreibst."
-                }
-              ].map((feature, idx) => (
-                <div key={idx} className="p-6 md:p-8 rounded-3xl bg-zinc-50 border border-zinc-100">
-                  <div className="mb-4 md:mb-6 bg-white w-14 h-14 rounded-2xl flex items-center justify-center shadow-sm">
-                    {feature.icon}
-                  </div>
-                  <h3 className="text-xl font-semibold text-zinc-900 mb-3">{feature.title}</h3>
-                  <p className="text-zinc-600 leading-relaxed">{feature.desc}</p>
-                </div>
-              ))}
-            </div>
+            <figure className="min-w-0">
+              <div className="border border-edge bg-paper px-4 pt-5 sm:px-6">
+                <p className="pb-4 font-display text-lg font-bold [font-stretch:86%]">Leistungsverzeichnis Baumeisterarbeiten</p>
+                <SampleClause number="1.4" title="Vertragsstrafe" note="Keine Obergrenze. Vor der Unterschrift begrenzen.">
+                  Bei Verzug werden <Marked>0,5 % der Auftragssumme je Kalendertag</Marked> einbehalten, auch bei Schlechtwetter.
+                </SampleClause>
+                <SampleClause number="2.1" title="Aushub Baugrube, 1.200 m³">
+                  Lockerboden lösen, laden und seitlich lagern.
+                </SampleClause>
+                <SampleClause number="2.2" title="Entsorgung" note="Keine eigene Position. Menge und Preis klären.">
+                  Der Abtransport ist <Marked>in die Einheitspreise einzurechnen</Marked>.
+                </SampleClause>
+              </div>
+              <figcaption className="mt-2 text-base text-soft">Erfundenes Beispiel mit den Hinweisen, die RiskBau an den Rand schreibt.</figcaption>
+            </figure>
           </div>
         </section>
 
-        {/* How it works */}
-        <section className="py-14 md:py-24 bg-zinc-50">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6">
-            <h2 className="text-3xl font-semibold text-center text-zinc-900 mb-8 md:mb-16">So einfach geht's</h2>
-            
-            <div className="space-y-2 md:space-y-8">
-              {[
-                {
-                  step: "1",
-                  title: "Dokument hochladen",
-                  desc: "PDF, Bild, Textdatei oder kopierter Text. Word-Dateien bitte vorher als PDF speichern."
-                },
-                {
-                  step: "2",
-                  title: "Kurz warten",
-                  desc: "Die KI durchsucht dein Dokument nach typischen Risiken, fehlenden Positionen und auffälligen Preisen."
-                },
-                {
-                  step: "3",
-                  title: "Ergebnis ansehen",
-                  desc: "Du erhältst eine übersichtliche Liste mit allen Risiken und Empfehlungen, die du direkt nutzen kannst."
-                }
-              ].map((item, idx) => (
-                <div key={idx} className="flex gap-4 md:gap-8">
-                  <div className="shrink-0 flex flex-col items-center">
-                    <div className="w-12 h-12 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-xl">
-                      {item.step}
-                    </div>
-                    {idx !== 2 && <div className="w-0.5 h-full bg-blue-100 mt-4" />}
-                  </div>
-                  <div className="pt-2 pb-8">
-                    <h3 className="text-xl md:text-2xl font-semibold text-zinc-900 mb-2">{item.title}</h3>
-                    <p className="text-zinc-600 md:text-lg leading-relaxed">{item.desc}</p>
-                  </div>
-                </div>
-              ))}
+        <section className="mx-auto max-w-6xl px-4 py-12 sm:px-6 md:py-20">
+          <h2 className="text-3xl">Was im Bericht steht</h2>
+          <dl className="mt-6 border-b border-edge">
+            {CHECKS.map(check => (
+              <div key={check.name} className="grid gap-x-8 gap-y-1 border-t border-edge py-4 md:grid-cols-[16rem_minmax(0,40rem)]">
+                <dt className="font-display text-xl font-bold [font-stretch:86%]">{check.name}</dt>
+                <dd>{check.text}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        <section className="bg-paper">
+          <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:gap-16 md:py-20">
+            <div>
+              <h2 className="text-3xl">So läuft die Prüfung</h2>
+              <ol className="mt-6 space-y-5">
+                {STEPS.map(step => (
+                  <li key={step.name} className="max-w-[38rem]">
+                    <h3 className="text-xl">{step.name}</h3>
+                    <p className="mt-1">{step.text}</p>
+                  </li>
+                ))}
+              </ol>
+            </div>
+            <div>
+              <h2 className="text-3xl">Was RiskBau nicht kann</h2>
+              <ul className="mt-6 list-disc space-y-3 pl-5 marker:text-edge">
+                <li>Eine Rechtsberatung ersetzen. Die KI kann Stellen übersehen oder falsch einschätzen.</li>
+                <li>Verbindliche Preise nennen. Richtwerte sind Schätzungen und müssen nachgerechnet werden.</li>
+                <li>Berichte zwischen Geräten abgleichen. Der Verlauf bleibt in dem Browser, in dem du geprüft hast.</li>
+              </ul>
             </div>
           </div>
         </section>
       </main>
-
-      <div className="bg-white border-t border-zinc-200 pt-8 pb-4 text-center">
-        <div className="flex items-center justify-center gap-2 mb-4">
-          <div className="w-6 h-6 bg-zinc-900 rounded flex items-center justify-center text-white font-bold text-xs">R</div>
-          <span className="font-semibold text-zinc-900">RiskBau</span>
-        </div>
-        <p className="text-zinc-500 text-sm">© 2026 RiskBau. Alle Rechte vorbehalten.</p>
-      </div>
     </div>
   );
 }
