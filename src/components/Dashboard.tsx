@@ -18,7 +18,6 @@ import {
   Info,
   PenLine,
   TrendingUp,
-  ShieldCheck,
   DollarSign,
   Copy,
   Check,
@@ -884,11 +883,8 @@ export default function Dashboard({
                     <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} data-outcome className="scroll-mt-20 scroll-mb-28 p-4 sm:p-6 bg-blue-50/50 rounded-2xl border border-blue-100 space-y-5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-bold uppercase tracking-wider text-blue-700 flex items-center gap-1.5">
-                          <ShieldCheck className="w-4 h-4" />
-                          ÖNORM-Optimierter Vorschlag
-                        </span>
-                        <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                          Finanzieller Schutz: {clauseOptimizedResult.financialProtectionScore}
+                          <PenLine className="w-4 h-4" />
+                          Vorschlag
                         </span>
                       </div>
 
